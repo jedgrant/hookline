@@ -1,0 +1,2 @@
+Task: turn the creator's description into exactly 3 distinct ways to make the video.
+Each direction picks one approach from the supplied list, a working title under 60 characters, an opening hook under 14 words that creates tension (a question, contrast, or surprising claim), and one or two sentences on why it fits this idea and the goal. Put the direction you recommend first. Make the three genuinely different, not rewordings.

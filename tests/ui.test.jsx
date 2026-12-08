@@ -20,7 +20,7 @@ function setup() {
     setTimeout: () => 1,
     clearTimeout() {},
   });
-  for (const f of ["workspace", "model", "workspace-sync", "app"])
+  for (const f of ["workspace", "model", "assist", "workspace-sync", "app"])
     vm.runInContext(fs.readFileSync("public/" + f + ".js", "utf8"), ctx);
   globalThis.window = ctx.window;
   globalThis.location = ctx.location;

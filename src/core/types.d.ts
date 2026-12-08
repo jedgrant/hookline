@@ -3,6 +3,50 @@ import type { User } from "@firebase/auth";
 export {};
 declare global {
   type IdeaType = "Idea" | "Analogy" | "Series";
+  type Step = "Plan" | "Make" | "Post";
+  type Phase = Step | "Posted";
+  type CheckStatus = "good" | "warn" | "todo";
+  type AssistSource = "Built-in" | "Claude";
+  interface CheckFix {
+    label: string;
+    field?: string;
+    value?: string;
+    act?: string;
+    id?: string;
+  }
+  interface CheckItem {
+    id: string;
+    status: CheckStatus;
+    text: string;
+    detail?: string;
+    fix?: CheckFix;
+  }
+  interface CheckReport {
+    verdict: string;
+    summary: string;
+    items: CheckItem[];
+    source: AssistSource;
+    at?: string;
+  }
+  interface Direction {
+    approach: string;
+    title: string;
+    hook: string;
+    why: string;
+    beats: string[];
+    recommended?: boolean;
+  }
+  interface NextStep {
+    step: Step;
+    label: string;
+  }
+  interface HomePick {
+    kind: "idea" | "video";
+    id: string;
+    title: string;
+    reason: string;
+    tags: string[];
+  }
   type NoticeKind = "info" | "success" | "error";
   type AuthMethod = "resume" | "google" | "password" | "link";
   interface Audit {
@@ -88,6 +132,7 @@ declare global {
     analogyApplication?: string;
     audience?: string;
     takeaway?: string;
+    review?: CheckReport;
     blocked?: string;
     steer?: string;
     options?: string[];
@@ -135,6 +180,7 @@ declare global {
     logout: () => Promise<void>;
     invite: (email: string) => Promise<{ emailSent: boolean; error?: unknown }>;
     write: (changes: RecordChange[]) => Promise<WorkspaceRecords>;
+    assist?: (kind: string, input: unknown) => Promise<unknown>;
   }
   interface IdeaDraft {
     id?: string;
@@ -168,6 +214,13 @@ declare global {
     sample: boolean;
     newTitle: string;
     pack?: string;
+    about: string;
+    directions: Direction[];
+    directionSource?: AssistSource;
+    busy: string;
+    view: "Board" | "Calendar" | "List";
+    showAll: boolean;
+    skipPick: number;
   }
   type AppState = ReturnType<typeof hooklineStore.read>;
   interface PageProps {

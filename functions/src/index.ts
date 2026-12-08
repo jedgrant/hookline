@@ -1,90 +1,63 @@
+// Callable Function behind Hookline's AI suggestions. The browser always has
+// built-in fallbacks (src/core/assist.ts), so any error here only means the
+// user sees built-in suggestions instead of Claude's.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import Anthropic from "@anthropic-ai/sdk";
 import { onCall, HttpsError } from "firebase-functions/v2/https";
 import { defineSecret, defineString } from "firebase-functions/params";
 import { initializeApp } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
 initializeApp();
-const secret = defineSecret("ANTHROPIC_API_KEY");
-const model = defineString("ANTHROPIC_MODEL");
-const prompt = readFileSync(join(__dirname, "prompts/concepts-v1.txt"), "utf8");
-const fields = ["title", "angle", "domain", "approach"] as const;
-const properties: Record<string, unknown> = Object.fromEntries(
-  fields.map((k) => [k, { type: "string" }]),
-);
-properties.hooks = {
-  type: "array",
-  items: { type: "string" },
-  minItems: 3,
-  maxItems: 3,
-};
-const schema = {
+const apiKey = defineSecret("ANTHROPIC_API_KEY");
+// Project standard: Claude Opus 5.5 at medium effort (docs/ai.md).
+const model = defineString("ANTHROPIC_MODEL", { default: "claude-opus-5-5" });
+const effort = defineString("ANTHROPIC_EFFORT", { default: "medium" });
+const prompt = (name: string) =>
+  readFileSync(join(__dirname, "prompts", name + ".txt"), "utf8");
+const str = { type: "string" };
+const strs = { type: "array", items: str };
+const obj = (properties: Record<string, unknown>) => ({
   type: "object",
-  properties: {
-    concepts: {
+  properties,
+  required: Object.keys(properties),
+  additionalProperties: false,
+});
+const status = { type: "string", enum: ["good", "warn", "todo"] };
+const schemas: Record<string, Record<string, unknown>> = {
+  directions: obj({
+    directions: {
       type: "array",
-      items: { type: "object", properties, required: [...fields, "hooks"] },
+      items: obj({ approach: str, title: str, hook: str, why: str }),
     },
-  },
-  required: ["concepts"],
+  }),
+  askReview: obj({
+    verdict: str,
+    summary: str,
+    items: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          status,
+          text: str,
+          detail: str,
+          fix: obj({ label: str, field: str, value: str }),
+        },
+        required: ["status", "text"],
+        additionalProperties: false,
+      },
+    },
+  }),
+  suggestHooks: obj({ hooks: strs }),
+  draftScript: obj({ lines: strs, screens: strs }),
+  draftCaption: obj({ caption: str, cover: str }),
 };
-interface ConceptRequest {
-  count: number;
-  domains: string[];
-  approaches: string[];
-  excluded: string[];
-}
-interface Concept {
-  title: string;
-  angle: string;
-  domain: string;
-  approach: string;
-  hooks: string[];
-}
 const record = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === "object" && !Array.isArray(value);
-const strings = (value: unknown): value is string[] =>
-  Array.isArray(value) && value.every((item) => typeof item === "string");
-function requestInput(value: unknown): value is ConceptRequest {
-  return (
-    record(value) &&
-    JSON.stringify(value).length <= 16000 &&
-    typeof value.count === "number" &&
-    Number.isInteger(value.count) &&
-    value.count >= 1 &&
-    value.count <= 8 &&
-    strings(value.domains) &&
-    strings(value.approaches) &&
-    strings(value.excluded)
-  );
-}
-function validConcept(value: unknown, input: ConceptRequest): value is Concept {
-  if (
-    !record(value) ||
-    !fields.every((key) => typeof value[key] === "string" && value[key].trim())
-  )
-    return false;
-  return (
-    input.domains.includes(String(value.domain)) &&
-    input.approaches.includes(String(value.approach)) &&
-    !input.excluded.includes(String(value.title)) &&
-    strings(value.hooks) &&
-    value.hooks.length === 3 &&
-    value.hooks.every((h) => h.trim())
-  );
-}
-function conceptsFromResponse(value: unknown): unknown {
-  if (!record(value) || !Array.isArray(value.content)) return undefined;
-  const block: unknown = value.content.find(
-    (b: unknown) =>
-      record(b) && b.type === "tool_use" && b.name === "return_concepts",
-  );
-  return record(block) && record(block.input)
-    ? block.input.concepts
-    : undefined;
-}
-export const generateConcepts = onCall<unknown>(
-  { secrets: [secret], maxInstances: 2, timeoutSeconds: 60 },
+const efforts = ["low", "medium", "high", "xhigh", "max"] as const;
+export const assist = onCall<unknown>(
+  { secrets: [apiKey], maxInstances: 3, timeoutSeconds: 90 },
   async (req) => {
     if (!req.auth) throw new HttpsError("unauthenticated", "Sign in first.");
     const db = getFirestore();
@@ -95,60 +68,65 @@ export const generateConcepts = onCall<unknown>(
         "permission-denied",
         "Workspace membership required.",
       );
-    const input = req.data;
-    if (!requestInput(input))
-      throw new HttpsError("invalid-argument", "Invalid concept request.");
+    const data = req.data;
+    if (
+      !record(data) ||
+      typeof data.kind !== "string" ||
+      !schemas[data.kind] ||
+      JSON.stringify(data.input ?? null).length > 20000
+    )
+      throw new HttpsError("invalid-argument", "Invalid suggestion request.");
+    const kind = data.kind;
     const usage = db.doc(
       "workspaces/default/usage/" + new Date().toISOString().slice(0, 7),
     );
-    const cap = Number(process.env.MONTHLY_GENERATION_LIMIT || 100);
+    const cap = Number(process.env.MONTHLY_GENERATION_LIMIT || 300);
     await db.runTransaction(async (tx) => {
       const count = Number((await tx.get(usage)).data()?.requests || 0);
       if (count >= cap)
         throw new HttpsError(
           "resource-exhausted",
-          "Monthly generation limit reached.",
+          "Monthly suggestion limit reached.",
         );
       tx.set(usage, { requests: count + 1 }, { merge: true });
     });
-    for (let attempt = 0; attempt < 2; attempt++) {
-      const response = await fetch("https://api.anthropic.com/v1/messages", {
-        method: "POST",
-        signal: AbortSignal.timeout(24000),
-        headers: {
-          "content-type": "application/json",
-          "x-api-key": secret.value(),
-          "anthropic-version": "2023-06-01",
-        },
-        body: JSON.stringify({
+    const client = new Anthropic({ apiKey: apiKey.value(), maxRetries: 1 });
+    const level = (efforts as readonly string[]).includes(effort.value())
+      ? (effort.value() as (typeof efforts)[number])
+      : "medium";
+    let response;
+    try {
+      response = await client.beta.messages.create(
+        {
           model: model.value(),
-          max_tokens: 3000,
-          system: prompt,
-          messages: [{ role: "user", content: JSON.stringify(input) }],
-          tools: [
-            {
-              name: "return_concepts",
-              description: "Structured concept candidates",
-              input_schema: schema,
-            },
-          ],
-          tool_choice: { type: "tool", name: "return_concepts" },
-        }),
-      });
-      if (!response.ok)
-        throw new HttpsError("unavailable", "Generation unavailable.");
-      const list = conceptsFromResponse(await response.json());
-      if (
-        Array.isArray(list) &&
-        list.length === input.count &&
-        list.every((c) => validConcept(c, input)) &&
-        new Set(list.map((c) => c.title)).size === list.length
-      )
-        return { concepts: list };
+          max_tokens: 8000,
+          // Thinking is always on for Opus 5.5; effort sets its depth.
+          output_config: {
+            effort: level,
+            format: { type: "json_schema", schema: schemas[kind] },
+          },
+          betas: ["server-side-fallback-2026-07-01"],
+          fallbacks: "default",
+          system: prompt("system") + "\n\n" + prompt(kind),
+          messages: [{ role: "user", content: JSON.stringify(data.input) }],
+        },
+        { timeout: 80000 },
+      );
+    } catch (error) {
+      console.error("assist request failed", kind, error);
+      throw new HttpsError("unavailable", "Suggestions are unavailable.");
     }
-    throw new HttpsError(
-      "data-loss",
-      "Could not validate suggestions. Try again.",
-    );
+    if (response.stop_reason === "refusal")
+      throw new HttpsError("failed-precondition", "No suggestion for this.");
+    const text = response.content
+      .map((b) => (b.type === "text" ? b.text : ""))
+      .join("");
+    try {
+      const parsed: unknown = JSON.parse(text);
+      if (!record(parsed)) throw Error("Not an object");
+      return parsed;
+    } catch {
+      throw new HttpsError("data-loss", "Could not read suggestions.");
+    }
   },
 );

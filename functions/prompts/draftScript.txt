@@ -1,0 +1,1 @@
+Task: draft the spoken line and short on-screen text for every beat, in order, one line per beat. The first beat is the hook: use the current hook unless it is empty. Fit each line to its seconds (about 2.5 spoken words per second). End with a call to action that matches the goal. Return lines and screens arrays with exactly one entry per beat.

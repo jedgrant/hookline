@@ -4,6 +4,7 @@ async function main() {
   for (const [name, destination] of [
     ["workspace", "workspace"],
     ["model", "model"],
+    ["assist", "assist"],
     ["workspace-sync", "workspace-sync"],
     ["cloud", "cloud"],
     ["controller", "app"],

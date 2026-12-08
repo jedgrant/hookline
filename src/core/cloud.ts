@@ -44,7 +44,7 @@ async function loadServices() {
     db.connectFirestoreEmulator(store, "127.0.0.1", 18080);
   }
   await session.authStateReady();
-  return { auth, db, session, store, local };
+  return { app, auth, db, session, store, local };
 }
 function emailReturnURL() {
   const url = new URL(location.pathname, location.origin);
@@ -69,7 +69,7 @@ async function connectCloud(
   email = "",
   password = "",
 ): Promise<CloudSession> {
-  const { auth, db, session, store } = await firebaseServices();
+  const { app, auth, db, session, store } = await firebaseServices();
   let user = session.currentUser;
   if (method === "link") {
     if (!auth.isSignInWithEmailLink(session, location.href))
@@ -133,6 +133,24 @@ async function connectCloud(
         fail,
       ),
     logout: () => auth.signOut(session),
+    // Calls the `assist` Function (Claude). The controller falls back to the
+    // built-in suggestions when this throws.
+    async assist(kind, input) {
+      type Functions = {
+        getFunctions: (app: unknown) => unknown;
+        httpsCallable: (
+          fns: unknown,
+          name: string,
+          options?: { timeout?: number },
+        ) => (data: unknown) => Promise<{ data: unknown }>;
+      };
+      const url = "https://www.gstatic.com/firebasejs/11.10.0/firebase-functions.js";
+      const fns = (await import(url)) as Functions;
+      const call = fns.httpsCallable(fns.getFunctions(app), "assist", {
+        timeout: 70000,
+      });
+      return (await call({ kind, input })).data;
+    },
     async invite(email) {
       await db.setDoc(ref("invites", email), {
         invitedBy: member.uid,
