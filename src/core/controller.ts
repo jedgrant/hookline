@@ -1015,7 +1015,7 @@ function actions(act: string, id: string) {
         : [...v.platforms, id];
       break;
     case "hook":
-      v.hook = (v.options || hooks(v))[idx];
+      v.hook = (v.options || A.hookOptions(v))[idx] || v.hook;
       if (v.beats[0]?.label === "Hook") {
         v.beats[0].say = v.hook;
         v.beats[0].accepted = true;

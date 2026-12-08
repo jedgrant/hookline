@@ -47,16 +47,17 @@ const HooklineAssist = (() => {
   function firstSentence(t: string) {
     return clean((t.match(/^[^.!?]+/) || [t])[0]);
   }
+  // Colon forms read well whether the topic is a phrase or a full sentence.
   const hookForms: Record<string, (t: string) => string> = {
-    Educational: (t) => `Here's how ${lower(t)} actually works.`,
+    Educational: (t) => `How it actually works: ${lower(t)}.`,
     "Hot take": (t) => `Unpopular opinion: ${lower(t)}.`,
-    "Problem → solution": (t) => `Stuck? ${t}. Here's the fix.`,
+    "Problem \u2192 solution": (t) => `Stuck? Try this: ${lower(t)}.`,
     Story: (t) => `I learned this the hard way: ${lower(t)}.`,
-    "Before → after": (t) => `Before and after: ${lower(t)}.`,
-    "Myth busting": (t) => `You've heard the opposite, but ${lower(t)}.`,
-    Checklist: (t) => `Save this: 3 checks for ${lower(t)}.`,
-    Comparison: (t) => `Two ways to think about ${lower(t)}. Which are you?`,
-    "Behind the scenes": (t) => `Come behind the scenes: ${lower(t)}.`,
+    "Before \u2192 after": (t) => `Before and after: ${lower(t)}.`,
+    "Myth busting": (t) => `You've heard the opposite. But ${lower(t)}.`,
+    Checklist: (t) => `Save this checklist: ${lower(t)}.`,
+    Comparison: (t) => `Two ways to see it: ${lower(t)}. Which are you?`,
+    "Behind the scenes": (t) => `Behind the scenes: ${lower(t)}.`,
     Experiment: (t) => `I tested it for a week: ${lower(t)}.`,
   };
   function fitFor(goal: string) {
@@ -89,8 +90,8 @@ const HooklineAssist = (() => {
     const t = clean(v.title || "this");
     return [
       tensionHook(v),
-      `Nobody tells you this about ${lower(t)}.`,
-      `Why ${lower(t)}? Here's what changed for me.`,
+      `Nobody tells you this: ${lower(t)}.`,
+      `What changed when I learned this: ${lower(t)}.`,
       (hookForms[v.approach] || ((x: string) => x + "."))(t),
     ].filter((h, i, all) => h !== v.hook && all.indexOf(h) === i);
   }

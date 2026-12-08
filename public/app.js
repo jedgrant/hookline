@@ -1,6 +1,6 @@
 // Generated from src/core/controller.ts. Run npm run build; do not edit.
 "use strict";
-const M = Hookline, key = "hookline.studio.v1";
+const M = Hookline, A = HooklineAssist, key = "hookline.studio.v1", assistKey = "hookline.assist";
 let revision = 0, editorDraft = null, confirmation = null;
 const subscribers = /* @__PURE__ */ new Set();
 let s;
@@ -285,20 +285,39 @@ const UI = {
   type: "All",
   owner: "",
   q: "",
-  sample: true,
-  newTitle: ""
+  sample: memoryGet(assistKey) !== "off",
+  newTitle: "",
+  about: "",
+  directions: [],
+  busy: "",
+  view: "Board",
+  showAll: false,
+  skipPick: 0
 };
 const esc = (x) => String(x ?? "").replace(
   /[&<>"']/g,
   (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]
 );
+const routeAliases = {
+  Ideate: "New",
+  Ideabank: "Ideas",
+  Pipeline: "Videos",
+  Calendar: "Videos"
+};
+const stepAliases = {
+  Script: "Make",
+  Shots: "Make",
+  Package: "Post"
+};
 const routes = () => {
   const parts = location.hash.slice(1).split("/");
-  if (parts[0] === "Ideate") parts[0] = "New";
+  if (parts[0] === "Calendar") UI.view = "Calendar";
+  parts[0] = routeAliases[parts[0]] || parts[0];
+  if (parts[0] === "video" && parts[2]) parts[2] = stepAliases[parts[2]] || parts[2];
   return parts;
 };
 const video = () => s.videos.find((v) => v.id === routes()[1]);
-const openVideo = (v, tab = "Plan") => "video/" + v.id + "/" + tab;
+const openVideo = (v, tab) => "video/" + v.id + "/" + (tab || M.nextStep(v).step);
 function note(text, kind = "info", canUndo = false) {
   noticeState = { text, kind, canUndo };
   renderNotice();
@@ -364,16 +383,7 @@ function days(offset = UI.week) {
   });
 }
 function nextTab(v) {
-  return {
-    Planning: v.approach && v.hook ? "Script" : "Plan",
-    Scripted: "Shots",
-    "Ready to film": "Brief",
-    Filmed: "Package",
-    Edited: "Package",
-    "Ready to post": "Package",
-    Scheduled: "Package",
-    Posted: "Brief"
-  }[M.stage(v)];
+  return M.nextStep(v).step;
 }
 function priority(v) {
   return [v.filmBy, v.editBy, ...v.platforms.map((p) => schedule(v, p).slot)].filter(Boolean).sort()[0] || "9999";
@@ -482,7 +492,8 @@ function applyField(el) {
       "owner",
       "q",
       "newTitle",
-      "pack"
+      "pack",
+      "about"
     ]);
     return;
   }
@@ -523,6 +534,7 @@ function applyField(el) {
     if (a === "cut") v.markEdited = false;
   }
   if (root === "caption") v.captions[a] = val;
+  if (root === "captionAll") for (const p of v.platforms) v.captions[p] = val;
   if (root === "delivery") {
     const d = delivery(v, a);
     assignText(d, b, val, ["slot", "link", "keywords", "title", "description"]);
@@ -610,7 +622,12 @@ function actions(act, id) {
     "shotDone",
     "subs",
     "archiveVideo",
-    "restore"
+    "restore",
+    "applyFix",
+    "draftScriptLocal",
+    "draftCaptionLocal",
+    "draftCover",
+    "scheduleAll"
   ].includes(act) && !v) {
     note("Open a video first.", "error");
     return;
@@ -659,6 +676,105 @@ function actions(act, id) {
       break;
     case "capture":
       openIdeaEditor();
+      break;
+    case "quickIdea": {
+      const title = UI.newTitle.trim();
+      if (!title) {
+        note("Type an idea first.", "error");
+        break;
+      }
+      s.bank.unshift(M.idea(title));
+      UI.newTitle = "";
+      break;
+    }
+    case "directionsLocal":
+      if (!UI.about.trim()) {
+        note("Say what the video is about first.", "error");
+        break;
+      }
+      UI.directions = A.directions(UI.about, s.goal);
+      UI.directionSource = "Built-in";
+      break;
+    case "useDirection": {
+      const d = UI.directions[idx];
+      if (!d) break;
+      const item = M.video(M.idea(d.title), s.goal);
+      item.angle = UI.about.trim();
+      item.approach = d.approach;
+      item.hook = d.hook;
+      item.beats = M.beats(d.approach, d.hook);
+      if (cloud) item.assignee = editingAs();
+      s.videos.unshift(item);
+      UI.about = "";
+      UI.directions = [];
+      location.hash = openVideo(item, "Plan");
+      break;
+    }
+    case "startBlank": {
+      const title = UI.about.trim() ? UI.about.trim().split(/[.!?]/)[0].slice(0, 80) : "Untitled video";
+      const item = M.video(M.idea(title), s.goal);
+      item.angle = UI.about.trim();
+      if (cloud) item.assignee = editingAs();
+      s.videos.unshift(item);
+      UI.about = "";
+      UI.directions = [];
+      location.hash = openVideo(item, "Plan");
+      break;
+    }
+    case "skipPick":
+      UI.skipPick++;
+      break;
+    case "toggleAssist":
+      UI.sample = !UI.sample;
+      memorySet(assistKey, UI.sample ? "on" : "off");
+      break;
+    case "setView":
+      if (["Board", "Calendar", "List"].includes(id))
+        UI.view = id;
+      break;
+    case "showAll":
+      UI.showAll = !UI.showAll;
+      break;
+    case "applyFix": {
+      const [kind, itemId] = id.split("|");
+      const reportSource = kind === "review" ? v.review : kind === "script" ? A.scriptCheck(v) : A.planCheck(v);
+      const fix = reportSource?.items.find((i) => i.id === itemId)?.fix;
+      if (!fix) {
+        note("That suggestion no longer applies.");
+        break;
+      }
+      if (fix.field) applyField({ dataset: { field: fix.field }, value: fix.value || "" });
+      if (fix.field === "v.hook" && v.beats[0]?.label === "Hook") {
+        v.beats[0].say = v.hook;
+        v.beats[0].accepted = true;
+      }
+      if (fix.act) actions(fix.act, fix.id || "");
+      break;
+    }
+    case "draftScriptLocal": {
+      const drafts = A.beatDrafts(v);
+      v.beats.forEach((b, i) => {
+        if (!b.say.trim()) {
+          b.say = drafts[i].say;
+          b.accepted = false;
+        }
+        if (!b.screen.trim()) b.screen = drafts[i].screen;
+      });
+      break;
+    }
+    case "draftCaptionLocal": {
+      const text = A.caption(v);
+      for (const p of v.platforms) v.captions[p] = text;
+      log(v, "Captions", [text], "All");
+      break;
+    }
+    case "draftCover":
+      v.cover = A.cover(v);
+      if (!v.frame.trim())
+        v.frame = "Beat 1" + (v.beats[0]?.shot ? " \xB7 " + v.beats[0].shot : "");
+      break;
+    case "scheduleAll":
+      for (const p of v.platforms) delivery(v, p).slot = id;
       break;
     case "editIdea":
       openIdeaEditor(c);
@@ -766,7 +882,7 @@ function actions(act, id) {
       v.platforms = v.platforms.includes(id) ? v.platforms.filter((x) => x !== id) : [...v.platforms, id];
       break;
     case "hook":
-      v.hook = (v.options || hooks(v))[idx];
+      v.hook = (v.options || A.hookOptions(v))[idx] || v.hook;
       if (v.beats[0]?.label === "Hook") {
         v.beats[0].say = v.hook;
         v.beats[0].accepted = true;
@@ -774,7 +890,7 @@ function actions(act, id) {
       break;
     case "rehook": {
       v.generation = (v.generation || 0) + 1;
-      const opts = hooks(v, v.generation).map(
+      const opts = [...A.hookOptions(v), ...hooks(v, v.generation)].map(
         (t) => v.steer ? t + " " + v.steer : t
       );
       v.options = v.hook ? [v.hook, ...opts.filter((t) => t !== v.hook).slice(0, 4)] : opts;
@@ -891,7 +1007,7 @@ function actions(act, id) {
       break;
     case "archiveVideo":
       v.archived = true;
-      location.hash = "Pipeline";
+      location.hash = "Videos";
       break;
     case "restore": {
       const [j, i] = id.split("|");
@@ -916,8 +1032,8 @@ const actionMessages = {
   capture: "Idea added to the idea bank.",
   analogy: "Analogy added.",
   save: "Idea saved to the idea bank.",
-  startVideo: "Video added to Pipeline.",
-  develop: "Video opened in Pipeline.",
+  startVideo: "Video started.",
+  develop: "Video started.",
   generate: "Sample ideas are ready.",
   pin: "Pin updated.",
   discard: "Suggestion removed.",
@@ -927,6 +1043,14 @@ const actionMessages = {
   linkAnalogy: "Analogy link updated.",
   confirmApproach: "Script structure updated.",
   rehook: "New hook suggestions are ready.",
+  quickIdea: "Idea saved.",
+  useDirection: "Video started from that direction.",
+  startBlank: "Video started.",
+  applyFix: "Suggestion applied.",
+  draftScriptLocal: "Empty beats drafted. Review each one.",
+  draftCaptionLocal: "Caption drafted for every platform.",
+  draftCover: "Cover drafted.",
+  scheduleAll: "Scheduled on every platform.",
   draftEmpty: "Empty beats drafted.",
   beatDraft: "New beat suggestion is ready.",
   accept: "Beat marked reviewed.",
@@ -945,8 +1069,121 @@ const actionMessages = {
   subs: "Subtitle status updated.",
   restore: "Suggestion restored."
 };
+const claudeActions = {
+  directions: "directionsLocal",
+  draftScript: "draftScriptLocal",
+  draftCaption: "draftCaptionLocal",
+  suggestHooks: "rehook",
+  askReview: ""
+};
+function canAskClaude() {
+  return !!(cloud?.assist && UI.sample);
+}
+function strings(x, n) {
+  return Array.isArray(x) && x.length >= n && x.every((i) => typeof i === "string");
+}
+function videoBrief(v) {
+  return {
+    title: v.title,
+    about: v.angle,
+    audience: v.audience || "",
+    takeaway: v.takeaway || "",
+    goal: v.goal,
+    approach: v.approach,
+    hook: v.hook,
+    steer: v.steer || "",
+    beats: v.beats.map((b) => ({ label: b.label, say: b.say, seconds: b.seconds || 5 })),
+    platforms: v.platforms
+  };
+}
+async function claudeAction(act, id) {
+  const v = video();
+  const local = claudeActions[act];
+  if (!canAskClaude()) {
+    if (act === "askReview") {
+      note("Sign in and turn on suggestions to get Claude's feedback.");
+      return;
+    }
+    dispatch(local, id);
+    return;
+  }
+  const session = cloud;
+  const input = act === "directions" ? {
+    about: UI.about,
+    goal: s.goal,
+    approaches: Object.keys(WorkspaceSeed.approaches),
+    voice: WorkspaceSeed.voice
+  } : { video: v ? videoBrief(v) : null, voice: WorkspaceSeed.voice };
+  if (act === "directions" && !UI.about.trim()) {
+    note("Say what the video is about first.", "error");
+    return;
+  }
+  UI.busy = act;
+  render();
+  try {
+    const out = await session.assist(act, input);
+    if (cloud !== session) return;
+    const target = act === "directions" ? null : video();
+    if (act === "directions" && Array.isArray(out.directions) && out.directions.length) {
+      UI.directions = out.directions.filter((d) => WorkspaceSeed.approaches[d.approach] && d.hook && d.title).slice(0, 3).map((d, i) => ({
+        ...d,
+        beats: WorkspaceSeed.approaches[d.approach].beats,
+        recommended: i === 0
+      }));
+      UI.directionSource = "Claude";
+      if (!UI.directions.length) throw Error("No usable directions");
+    } else if (act === "suggestHooks" && target && strings(out.hooks, 3)) {
+      target.options = target.hook ? [target.hook, ...out.hooks.slice(0, 4)] : out.hooks.slice(0, 5);
+      log(target, "Hooks", target.options);
+    } else if (act === "draftScript" && target && strings(out.lines, target.beats.length)) {
+      const lines = out.lines;
+      const screens = strings(out.screens, target.beats.length) ? out.screens : [];
+      target.beats.forEach((b, i) => {
+        if (!b.say.trim()) {
+          b.say = lines[i];
+          b.accepted = false;
+        }
+        if (!b.screen.trim()) b.screen = screens[i] || b.label;
+      });
+    } else if (act === "draftCaption" && target && typeof out.caption === "string") {
+      for (const p of target.platforms) target.captions[p] = out.caption;
+      if (typeof out.cover === "string" && !target.cover.trim()) target.cover = out.cover;
+      log(target, "Captions", [out.caption], "All");
+    } else if (act === "askReview" && target && Array.isArray(out.items)) {
+      const items = out.items.filter((i) => i && typeof i.text === "string" && ["good", "warn", "todo"].includes(i.status)).map((i, n) => ({
+        id: "c" + n,
+        status: i.status,
+        text: i.text,
+        detail: typeof i.detail === "string" ? i.detail : void 0,
+        fix: i.fix && typeof i.fix.value === "string" && ["v.hook", "v.audience", "v.takeaway"].includes(i.fix.field || "") ? { label: i.fix.label || "Use it", field: i.fix.field, value: i.fix.value } : void 0
+      }));
+      target.review = {
+        verdict: typeof out.verdict === "string" ? out.verdict : "Feedback",
+        summary: typeof out.summary === "string" ? out.summary : "",
+        items,
+        source: "Claude",
+        at: (/* @__PURE__ */ new Date()).toISOString()
+      };
+    } else throw Error("Unexpected response");
+    persist();
+    note("Claude's suggestions are ready.", "success");
+  } catch {
+    if (cloud !== session) return;
+    if (local) {
+      dispatch(local, id);
+      note("Claude is unavailable right now, so these are built-in suggestions.");
+    } else note("Claude is unavailable right now. Try again in a moment.", "error");
+  } finally {
+    UI.busy = "";
+    render();
+  }
+}
 function dispatch(act, id = "") {
   if (connecting) return;
+  if (act in claudeActions) {
+    void claudeAction(act, id);
+    return;
+  }
   if (act === "undo") {
     const entry = undo.pop();
     if (!entry) {
@@ -1052,10 +1289,12 @@ const hooklineStore = {
     days,
     nextTab,
     priority,
+    canAskClaude,
     openVideo,
     editingAs
   },
   model: M,
+  assist: A,
   config: WorkspaceSeed
 };
 window.HooklineStore = hooklineStore;

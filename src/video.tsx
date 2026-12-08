@@ -1,26 +1,10 @@
-import { CircleHelp } from "lucide-react";
-import {
-  Tooltip,
-  TooltipTrigger,
-  TooltipContent,
-} from "./components/ui/tooltip";
 import React, { useState } from "react";
+import { CircleHelp, ArrowRight, ArrowLeft, Check, CheckCircle2, Circle, FileText, Sparkles, Loader2 } from "lucide-react";
+import { Tooltip, TooltipTrigger, TooltipContent } from "./components/ui/tooltip";
 import { Button } from "./components/ui/button";
-import {
-  Select,
-  SelectTrigger,
-  SelectValue,
-  SelectContent,
-  SelectItem,
-} from "./components/ui/select";
+import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "./components/ui/select";
 import { Label } from "./components/ui/label";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-} from "./components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "./components/ui/dialog";
 import {
   Header,
   Section,
@@ -32,198 +16,206 @@ import {
   LinkButton,
   Audit,
   OverflowMenu,
+  AiLabel,
+  CheckList,
   store,
 } from "./components/shared";
-import { Tabs, TabsList, TabsTrigger } from "./components/ui/tabs";
-import { Check, CheckCircle2, Circle, FileText } from "lucide-react";
+const goals = ["Saves", "Shares", "Comments", "Follows"];
+const steps: { step: Step; hint: string }[] = [
+  { step: "Plan", hint: "Idea, approach, hook" },
+  { step: "Make", hint: "Script and shots" },
+  { step: "Post", hint: "Caption and schedule" },
+];
+function Busy({ act, children }: { act: string; children: React.ReactNode }) {
+  return store().read().UI.busy === act ? (
+    <>
+      <Loader2 className="animate-spin" />
+      Thinking…
+    </>
+  ) : (
+    <>{children}</>
+  );
+}
+function Done({ when }: { when: boolean }) {
+  return when ? (
+    <span className="text-xs font-medium text-[var(--good)] flex items-center gap-1">
+      <Check className="size-3.5" />
+      Done
+    </span>
+  ) : null;
+}
 function Plan({ v, state }: VideoProps) {
-  const { model: M, helpers: h, config } = store();
+  const { model: M, helpers: h, config, assist: A } = store();
   const [guide, setGuide] = useState<string | null>(null);
-  const options = v.options || h.hooks(v);
+  const { UI } = state;
+  const fit = A.goalFit[v.goal] || A.goalFit.Saves;
+  const all = Object.keys(config.approaches).sort((a, b) => a.localeCompare(b));
+  const shown = UI.showAll
+    ? all
+    : [...new Set([...(v.approach && config.approaches[v.approach] ? [v.approach] : []), ...fit.slice(0, 3)])];
+  const options = v.options || A.hookOptions(v);
   const analogies = [...state.s.bank, ...state.s.analogies].filter(
     (item) => h.ideaType(item) === "Analogy" && !item.archived,
   );
-  const linked = [...state.s.bank, ...state.s.analogies].find(
-    (item) => item.id === v.analogyId,
-  );
-  const selected = config.approaches[v.approach];
+  const linked = [...state.s.bank, ...state.s.analogies].find((item) => item.id === v.analogyId);
   const detail = guide ? config.approaches[guide] : null;
+  const ideaDone = !!(v.audience?.trim() && v.takeaway?.trim());
+  const current = !ideaDone ? "idea" : !v.approach ? "approach" : !v.hook.trim() ? "hook" : "";
+  const focus = (key: string) => (current === key ? "ring-2 ring-primary/30 border-primary/50" : "");
+  const canClaude = h.canAskClaude();
   return (
-    <div className="stack">
-      <Section
-        title="1 · Shape the idea"
-        description="Decide what you want to say and why it matters before choosing how to tell it."
-      >
-        <Field
-          label="Working title"
-          path="v.title"
-          value={v.title}
-          placeholder="A specific promise or subject"
-        />
-        <div className="field-grid">
-          <Field
-            label="Audience"
-            path="v.audience"
-            value={v.audience}
-            placeholder="Who is this for, and what are they struggling with?"
-            type="area"
-          />
-          <Field
-            label="Angle"
-            path="v.angle"
-            value={v.angle}
-            placeholder="What is your specific perspective on this topic?"
-            type="area"
-          />
-        </div>
-        <Field
-          label="Viewer takeaway"
-          path="v.takeaway"
-          value={v.takeaway}
-          placeholder="What should someone understand, feel, or be able to do afterward?"
-          type="area"
-        />
-        <div className="field-grid">
-          <Choice
-            label="Domain"
-            path="v.domain"
-            value={v.domain}
-            options={M.domains}
-          />
-          <Choice
-            label="Goal"
-            path="v.goal"
-            value={v.goal}
-            options={["Saves", "Shares", "Comments", "Follows"]}
-          />
-        </div>
-      </Section>
-      <div className="two-columns">
-        <div className="stack">
-          <Section
-            title="2 · Choose an approach"
-            className="gap-3 [&>[data-slot=card-header]]:gap-0"
-            description="Choose the storytelling structure that serves your idea. Explore each approach for guidance and an example."
-          >
-            <div className="flex flex-col gap-2">
-              {Object.entries(config.approaches)
-                .sort(([a], [b]) => a.localeCompare(b))
-                .map(([name, item]) => (
-                  <div
-                    key={name}
-                    className={
-                      "relative rounded-lg border p-3 pr-20 transition-colors hover:border-primary/40 " +
-                      (v.approach === name ? "border-primary bg-primary/5" : "")
-                    }
-                  >
-                    <button
-                      type="button"
-                      aria-label={"Select " + name}
-                      aria-pressed={v.approach === name}
-                      className="text-left after:absolute after:inset-0 after:rounded-lg focus-visible:outline-none focus-visible:after:ring-2"
-                      onClick={() => store().dispatch("approach", name)}
-                    >
-                      <span className="font-semibold block">{name}</span>
-                      <span className="text-muted-foreground leading-snug block">
-                        {item.description}
-                      </span>
-                    </button>
-                    <div className="absolute right-2 top-2 flex items-center gap-1">
-                      {v.approach === name && (
-                        <Check
-                          className="size-4 text-primary"
-                          aria-label="Selected"
-                        />
-                      )}
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <Button
-                            variant="ghost"
-                            size="icon-sm"
-                            onClick={() => setGuide(name)}
-                            aria-label={"About " + name}
-                          >
-                            <CircleHelp />
-                          </Button>
-                        </TooltipTrigger>
-                        <TooltipContent>About {name}</TooltipContent>
-                      </Tooltip>
-                    </div>
-                  </div>
-                ))}
-            </div>
-            {v.approach && (
-              <div className="copy-group">
-                <h3 className="font-medium">Script outline · {v.approach}</h3>
-                <p className="muted">
-                  {(selected?.beats || M.structures[v.approach] || []).join(
-                    " → ",
-                  )}
-                </p>
-              </div>
-            )}
-          </Section>
-          <Section
-            title="3 · Write the hook"
-            description="Write the opening line that earns attention and sets up the payoff promised by your idea."
-          >
+    <div className="two-columns">
+      <div className="stack">
+        <Section className={focus("idea")}>
+          <div className="flex items-center justify-between">
+            <h2 className="text-base font-semibold">The idea</h2>
+            <Done when={ideaDone} />
+          </div>
+          <Field label="Working title" path="v.title" value={v.title} />
+          <div className="field-grid">
             <Field
-              label="Your hook"
-              path="v.hook"
-              value={v.hook}
+              label="Who it's for"
+              path="v.audience"
+              value={v.audience}
               type="area"
-              placeholder="What will make the right viewer want to keep watching?"
+              placeholder="Who is this for, and what are they struggling with?"
             />
-            {state.UI.sample && (
-              <>
-                <div className="space-y-3">
-                  {options.map((t, i) => (
-                    <div key={t + i} className="flex items-start gap-3">
-                      <Action
-                        act="hook"
-                        id={i}
-                        variant={v.hook === t ? "secondary" : "outline"}
-                      >
-                        {v.hook === t ? "Selected" : "Pick"}
-                      </Action>
-                      <p className="pt-1.5">{t}</p>
-                    </div>
-                  ))}
+            <Field
+              label="What they walk away with"
+              path="v.takeaway"
+              value={v.takeaway}
+              type="area"
+              placeholder="What should someone understand or be able to do afterward?"
+            />
+          </div>
+          <div className="field-grid">
+            <Choice label="Goal" path="v.goal" value={v.goal} options={goals} />
+            <Choice label="Topic" path="v.domain" value={v.domain} options={M.domains} />
+          </div>
+        </Section>
+        <Section className={focus("approach")}>
+          <div className="flex items-center justify-between">
+            <h2 className="text-base font-semibold">How you'll tell it</h2>
+            <Done when={!!v.approach} />
+          </div>
+          <div className="flex flex-col gap-2">
+            {shown.map((name) => {
+              const item = config.approaches[name];
+              const recommended = name === fit[0];
+              return (
+                <div
+                  key={name}
+                  className={
+                    "relative rounded-lg border p-3 pr-20 transition-colors hover:border-primary/40 " +
+                    (v.approach === name ? "border-primary bg-primary/5" : "")
+                  }
+                >
+                  <button
+                    type="button"
+                    aria-label={"Select " + name}
+                    aria-pressed={v.approach === name}
+                    className="text-left after:absolute after:inset-0 after:rounded-lg focus-visible:outline-none focus-visible:after:ring-2"
+                    onClick={() => store().dispatch("approach", name)}
+                  >
+                    <span className="font-semibold block">
+                      {name}
+                      {recommended && UI.sample && (
+                        <span className="ml-2 text-xs font-medium text-primary">
+                          Recommended for {v.goal}
+                        </span>
+                      )}
+                    </span>
+                    <span className="text-muted-foreground leading-snug block">{item.description}</span>
+                    {v.approach === name && (
+                      <span className="text-xs text-foreground/80 block mt-1">
+                        {(item.beats || []).join(" → ")}
+                      </span>
+                    )}
+                  </button>
+                  <div className="absolute right-2 top-2 flex items-center gap-1">
+                    {v.approach === name && <Check className="size-4 text-primary" aria-label="Selected" />}
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <Button variant="ghost" size="icon-sm" onClick={() => setGuide(name)} aria-label={"About " + name}>
+                          <CircleHelp />
+                        </Button>
+                      </TooltipTrigger>
+                      <TooltipContent>About {name}</TooltipContent>
+                    </Tooltip>
+                  </div>
                 </div>
+              );
+            })}
+          </div>
+          <Action act="showAll" variant="ghost">
+            {UI.showAll ? "Show fewer approaches" : `See all ${all.length} approaches`}
+          </Action>
+        </Section>
+        <Section className={focus("hook")}>
+          <div className="flex items-center justify-between">
+            <h2 className="text-base font-semibold">Your hook</h2>
+            <Done when={!!v.hook.trim()} />
+          </div>
+          <Field
+            label="Opening line"
+            path="v.hook"
+            value={v.hook}
+            type="area"
+            placeholder="What will make the right viewer keep watching?"
+          />
+          {UI.sample && (
+            <>
+              <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
+                Or start from one of these
+              </p>
+              <div className="flex flex-col gap-2">
+                {options.map((t, i) =>
+                  t === v.hook ? null : (
+                    <div key={t + i} className="flex items-center gap-3 rounded-lg border p-2.5">
+                      <p className="flex-1 leading-snug">{t}</p>
+                      <Action act="hook" id={i}>
+                        Use
+                      </Action>
+                    </div>
+                  ),
+                )}
+              </div>
+              <div className="grid gap-2 sm:grid-cols-[1fr_auto] items-end">
                 <Field
-                  label="Steer suggestions"
+                  label="Steer the options (optional)"
                   path="v.steer"
                   value={v.steer}
+                  placeholder="e.g. more personal, shorter, a question"
                 />
-                <Action act="rehook">Regenerate unpicked</Action>
-              </>
-            )}
-          </Section>
-        </div>
-        <div className="stack">
-          <Section
-            title="Linked analogy"
-            description="Use a familiar comparison to explain the idea. The explanation stays connected to its Idea Bank record."
-          >
+                <Action act="suggestHooks" icon={Sparkles} disabled={!!UI.busy}>
+                  <Busy act="suggestHooks">New options</Busy>
+                </Action>
+              </div>
+            </>
+          )}
+        </Section>
+        <details className="rounded-xl border bg-card px-5 py-4">
+          <summary className="cursor-pointer font-semibold">
+            Analogy{" "}
+            <span className="font-normal text-muted-foreground">
+              · optional · {linked ? linked.title : "none linked"}
+            </span>
+          </summary>
+          <div className="mt-4 space-y-4">
             <div className="space-y-2">
-              <Label htmlFor="linked-analogy">Analogy from Idea Bank</Label>
+              <Label htmlFor="linked-analogy">Analogy from Ideas</Label>
               <Select
                 value={v.analogyId || "__none"}
-                onValueChange={(id) =>
-                  store().dispatch("linkAnalogy", id === "__none" ? "" : id)
-                }
+                onValueChange={(id) => store().dispatch("linkAnalogy", id === "__none" ? "" : id)}
               >
                 <SelectTrigger id="linked-analogy" className="w-full">
                   <SelectValue placeholder="Choose an analogy" />
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="__none">No analogy</SelectItem>
-                  {v.analogyId &&
-                    !analogies.some((a) => a.id === v.analogyId) && (
-                      <SelectItem value={v.analogyId}>
-                        {linked?.title || "Unavailable analogy"}
-                      </SelectItem>
-                    )}
+                  {v.analogyId && !analogies.some((a) => a.id === v.analogyId) && (
+                    <SelectItem value={v.analogyId}>{linked?.title || "Unavailable analogy"}</SelectItem>
+                  )}
                   {analogies.map((a) => (
                     <SelectItem key={a.id} value={a.id}>
                       {a.title}
@@ -233,33 +225,18 @@ function Plan({ v, state }: VideoProps) {
               </Select>
             </div>
             {linked && (
-              <div className="space-y-4 rounded-lg border p-4">
-                <div className="copy-group">
-                  <h3 className="font-semibold">{linked.title}</h3>
-                  {linked.description ? (
-                    <div
-                      className="rich-content prose-preview"
-                      dangerouslySetInnerHTML={{
-                        __html: h.richDescription(linked.description),
-                      }}
-                    />
-                  ) : (
-                    <p className="muted">
-                      {h.ideaDescription(linked) ||
-                        "Add an explanation and examples to this analogy."}
-                    </p>
-                  )}
-                </div>
-                {linked.notes && (
-                  <div className="copy-group">
-                    <h4 className="font-medium">Notes</h4>
-                    <p className="muted whitespace-pre-wrap">{linked.notes}</p>
-                  </div>
+              <div className="space-y-2 rounded-lg border p-3">
+                <h3 className="font-semibold">{linked.title}</h3>
+                {linked.description ? (
+                  <div
+                    className="rich-content prose-preview"
+                    dangerouslySetInnerHTML={{ __html: h.richDescription(linked.description) }}
+                  />
+                ) : (
+                  <p className="muted">{h.ideaDescription(linked) || "Add an explanation and examples to this analogy."}</p>
                 )}
                 {linked.archived ? (
-                  <p className="muted">
-                    This analogy is archived. Choose another to replace it.
-                  </p>
+                  <p className="muted">This analogy is archived. Choose another to replace it.</p>
                 ) : (
                   <Action act="editIdea" id={linked.id}>
                     Edit analogy
@@ -269,12 +246,11 @@ function Plan({ v, state }: VideoProps) {
             )}
             {v.analogyId && !linked && (
               <p role="status" className="muted">
-                The linked analogy is unavailable. Choose another or remove the
-                link.
+                The linked analogy is unavailable. Choose another or remove the link.
               </p>
             )}
             {v.analogy && (
-              <div className="copy-group">
+              <div className="space-y-0">
                 <h3 className="font-medium">Earlier analogy note</h3>
                 <p className="muted">{v.analogy}</p>
               </div>
@@ -286,9 +262,17 @@ function Plan({ v, state }: VideoProps) {
               type="area"
               placeholder="Map the comparison to your point. Where does it stop being useful?"
             />
-            <LinkButton to="Ideabank">Manage ideas and analogies</LinkButton>
-          </Section>
-          <Section title="Deliverables">
+          </div>
+        </details>
+        <details className="rounded-xl border bg-card px-5 py-4">
+          <summary className="cursor-pointer font-semibold">
+            Platforms and dates{" "}
+            <span className="font-normal text-muted-foreground">
+              · {v.format} · {v.platforms.join(", ") || "no platforms"}
+              {v.filmBy ? " · film by " + v.filmBy : ""}
+            </span>
+          </summary>
+          <div className="mt-4 space-y-4">
             <div className="row">
               {M.platforms.map((p) => (
                 <Action
@@ -302,40 +286,44 @@ function Plan({ v, state }: VideoProps) {
                 </Action>
               ))}
             </div>
-            <Choice
-              label="Format"
-              path="v.format"
-              value={v.format}
-              options={["9:16", "16:9", "1:1"]}
-            />
-            <Field
-              label="Assignee"
-              path="v.assignee"
-              value={v.assignee || "You"}
-            />
             <div className="field-grid">
-              <Field
-                label="Film by"
-                path="v.filmBy"
-                value={v.filmBy}
-                type="date"
-              />
-              <Field
-                label="Edit by"
-                path="v.editBy"
-                value={v.editBy}
-                type="date"
-              />
+              <Choice label="Format" path="v.format" value={v.format} options={["9:16", "16:9", "1:1"]} />
+              <Field label="Assignee" path="v.assignee" value={v.assignee || "You"} />
+              <Field label="Film by" path="v.filmBy" value={v.filmBy} type="date" />
+              <Field label="Edit by" path="v.editBy" value={v.editBy} type="date" />
             </div>
-          </Section>
+          </div>
+        </details>
+        <div className="flex justify-end">
+          <LinkButton to={h.openVideo(v, "Make")} primary icon={ArrowRight}>
+            {v.beats.some((b) => b.say.trim()) ? "Go to script" : "Draft the script"}
+          </LinkButton>
         </div>
       </div>
-      <Dialog
-        open={!!detail}
-        onOpenChange={(open) => {
-          if (!open) setGuide(null);
-        }}
-      >
+      <aside className="stack">
+        <section className="ai-panel" aria-label="Plan check">
+          <AiLabel>Plan check</AiLabel>
+          <CheckList report={A.planCheck(v)} kind="plan" />
+          {canClaude && (
+            <Action act="askReview" icon={Sparkles} disabled={!!UI.busy}>
+              <Busy act="askReview">{v.review ? "Ask Claude again" : "Get Claude's feedback"}</Busy>
+            </Action>
+          )}
+        </section>
+        {v.review && (
+          <section className="ai-panel" aria-label="Claude's feedback">
+            <AiLabel>Claude's feedback · {new Date(v.review.at || "").toLocaleString()}</AiLabel>
+            <CheckList report={v.review} kind="review" />
+          </section>
+        )}
+        <p className="text-xs text-muted-foreground px-1 leading-snug">
+          The plan check uses simple rules and updates as you type.
+          {canClaude
+            ? " Claude's feedback is optional and goes deeper."
+            : " Sign in with suggestions on to also get Claude's feedback."}
+        </p>
+      </aside>
+      <Dialog open={!!detail} onOpenChange={(open) => !open && setGuide(null)}>
         <DialogContent className="gap-3 p-5">
           <DialogHeader className="gap-0">
             <DialogTitle>{guide}</DialogTitle>
@@ -345,9 +333,7 @@ function Plan({ v, state }: VideoProps) {
             <div className="space-y-3">
               <div className="space-y-0 leading-snug">
                 <h3 className="font-semibold">When to use it</h3>
-                <p className="text-muted-foreground leading-snug">
-                  {detail.bestFor}
-                </p>
+                <p className="text-muted-foreground leading-snug">{detail.bestFor}</p>
               </div>
               <div className="space-y-0 leading-snug">
                 <h3 className="font-semibold">Example</h3>
@@ -355,13 +341,10 @@ function Plan({ v, state }: VideoProps) {
               </div>
               <div className="space-y-0 leading-snug">
                 <h3 className="font-semibold">Script outline</h3>
-                <p className="text-muted-foreground leading-snug">
-                  {detail.beats.join(" → ")}
-                </p>
+                <p className="text-muted-foreground leading-snug">{detail.beats.join(" → ")}</p>
               </div>
               <p className="text-xs text-muted-foreground">
-                Adapt this starting structure to your audience and test the
-                result. No approach guarantees performance.
+                Adapt this starting structure to your audience and test the result. No approach guarantees performance.
               </p>
             </div>
           )}
@@ -370,359 +353,335 @@ function Plan({ v, state }: VideoProps) {
     </div>
   );
 }
-function Script({ v, state }: VideoProps) {
+function Make({ v, state }: VideoProps) {
+  const { helpers: h, assist: A, config } = store();
+  const { UI } = state;
+  const library = [...config.shots, ...(state.s.shots || [])];
   let time = 0;
-  const outline = store().model.structures[v.approach] || [];
-  const customized =
-    v.beats.length !== outline.length ||
-    v.beats.some((b, i) => b.label !== outline[i]);
-  const reviewNeeded = v.beats.some(
-    (b) => b.say.trim() && b.screen.trim() && !b.accepted,
-  );
+  const total = v.beats.reduce((n, b) => n + (Number(b.seconds) || 5), 0);
+  const target = 30;
+  const empty = v.beats.some((b) => !b.say.trim());
   return (
-    <div className="stack">
-      <Section
-        title={v.approach ? "Script · " + v.approach : "Script"}
-        description={
-          v.approach
-            ? "These beats start from your Plan approach. Edit them to fit your story."
-            : "Choose an approach in Plan to create your script outline."
-        }
-      >
-        {outline.length > 0 && (
-          <p className="muted">
-            {outline.join(" → ")}
-            {customized && (
-              <span className="block text-xs mt-1.5">
-                Your script has a customized outline.
-              </span>
-            )}
-          </p>
-        )}
+    <div className="two-columns">
+      <div className="stack">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="text-xs text-muted-foreground">
-            All edits save automatically.{" "}
-            {state.failed
-              ? "Sync failed — use Retry in the workspace status."
-              : state.pending
-                ? "Syncing changes…"
-                : state.cloud
-                  ? "Synced to workspace."
-                  : "Saved in this browser."}
-          </p>
-          <LinkButton to={store().helpers.openVideo(v, "Plan")}>
-            Change approach in Plan
-          </LinkButton>
+          <div className="space-y-0">
+            <h2 className="text-base font-semibold">Script and shots</h2>
+            <p className="muted">
+              {v.approach ? v.approach + " · " : ""}Each beat is one shot. Edits save automatically.
+            </p>
+          </div>
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+            <span className="tabular-nums">
+              0:{String(total).padStart(2, "0")} of 0:{target}
+            </span>
+            <span className="block h-1.5 w-28 rounded-full bg-border overflow-hidden" aria-hidden="true">
+              <span
+                className={"block h-full " + (total > target ? "bg-[var(--warn)]" : "bg-primary")}
+                style={{ width: Math.min(100, (total / target) * 100) + "%" }}
+              />
+            </span>
+          </div>
         </div>
-      </Section>
-      <div className="two-columns">
-        <div className="stack">
-          {v.beats.map((b, i) => {
-            const start = time;
-            time += Number(b.seconds) || 5;
-            const complete = !!(b.say.trim() && b.screen.trim());
-            return (
-              <Section key={b.uid}>
-                <div className="flex items-start justify-between gap-3">
-                  <div className="copy-group">
-                    <h2 className="font-semibold text-lg">
-                      {i + 1}. {b.label}
-                    </h2>
-                    <p className="text-xs text-muted-foreground tabular-nums">
-                      {start}–{time}s <span className="mx-2">·</span>
-                      {complete
-                        ? b.accepted
-                          ? "Ready"
-                          : "Suggested draft · review needed"
-                        : "In progress"}
-                    </p>
-                  </div>
+        {UI.sample && empty && v.beats.length > 0 && (
+          <div className="ai-panel flex-row items-center justify-between flex-wrap">
+            <p className="leading-snug">Some beats are empty. Want a first draft to edit?</p>
+            <Action act="draftScript" variant="default" icon={Sparkles} disabled={!!UI.busy}>
+              <Busy act="draftScript">Draft empty beats</Busy>
+            </Action>
+          </div>
+        )}
+        {v.beats.map((b, i) => {
+          const start = time;
+          time += Number(b.seconds) || 5;
+          const complete = !!(b.say.trim() && b.screen.trim());
+          const shots = b.shot && !library.includes(b.shot) ? [...library, b.shot] : library;
+          return (
+            <Section key={b.uid} className="py-4 [&>[data-slot=card-content]]:space-y-3">
+              <div className="flex items-start justify-between gap-3">
+                <div className="space-y-0">
+                  <h3 className="font-semibold">
+                    {i + 1}. {b.label}
+                  </h3>
+                  <p className="text-xs text-muted-foreground tabular-nums">
+                    {start}–{time}s
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  {complete &&
+                    (b.accepted ? (
+                      <span className="text-xs font-medium text-[var(--good)]">✓ Reviewed</span>
+                    ) : (
+                      <Action act="accept" id={i} icon={Check}>
+                        Mark reviewed
+                      </Action>
+                    ))}
                   <OverflowMenu
                     label={"Actions for beat " + (i + 1)}
                     items={[
-                      ...(state.UI.sample
-                        ? [
-                            {
-                              label: "Try another draft",
-                              act: "beatDraft",
-                              id: i,
-                            },
-                          ]
-                        : []),
+                      ...(UI.sample ? [{ label: "Try another draft", act: "beatDraft", id: i }] : []),
                       { label: "Move up", act: "up", id: i, disabled: i === 0 },
-                      {
-                        label: "Move down",
-                        act: "down",
-                        id: i,
-                        disabled: i === v.beats.length - 1,
-                      },
+                      { label: "Move down", act: "down", id: i, disabled: i === v.beats.length - 1 },
                       { label: "Remove beat", act: "removeBeat", id: i },
                     ]}
                   />
                 </div>
-                <Field
-                  label="Spoken script"
-                  path={"beat." + i + ".say"}
-                  value={b.say}
-                  type="area"
-                />
-                <Field
-                  label="On-screen text"
-                  path={"beat." + i + ".screen"}
-                  value={b.screen}
-                />
-                <details>
-                  <summary className="text-xs text-muted-foreground cursor-pointer">
-                    Beat name and timing
-                  </summary>
-                  <div className="field-grid mt-4">
-                    <Field
-                      label="Beat name"
-                      path={"beat." + i + ".label"}
-                      value={b.label}
-                    />
-                    <Field
-                      label="Duration (seconds)"
-                      path={"beat." + i + ".seconds"}
-                      value={b.seconds || 5}
-                      type="number"
-                      min="1"
-                      max="3600"
-                    />
-                  </div>
-                </details>
-                {complete && !b.accepted && (
-                  <div className="copy-group">
-                    <p className="text-xs text-muted-foreground">
-                      This suggested draft is saved. Review it before marking it
-                      ready.
-                    </p>
-                    <Action act="accept" id={i}>
-                      Mark reviewed
+              </div>
+              <Field label="Spoken line" path={"beat." + i + ".say"} value={b.say} type="area" />
+              <div className="field-grid">
+                <Field label="On-screen text" path={"beat." + i + ".screen"} value={b.screen} />
+                <Choice label="Shot" path={"beat." + i + ".shot"} value={b.shot} options={["", ...shots]} />
+              </div>
+              <details>
+                <summary className="text-xs text-muted-foreground cursor-pointer">
+                  Beat details · {[b.audio, b.source].filter(Boolean).join(" · ") || "audio, source, timing"}
+                </summary>
+                <div className="field-grid mt-3">
+                  <Field label="Beat name" path={"beat." + i + ".label"} value={b.label} />
+                  <Field
+                    label="Duration (seconds)"
+                    path={"beat." + i + ".seconds"}
+                    value={b.seconds || 5}
+                    type="number"
+                    min="1"
+                    max="3600"
+                  />
+                  <Choice
+                    label="Audio"
+                    path={"beat." + i + ".audio"}
+                    value={b.audio || ""}
+                    options={["", "Voiceover", "Live sound", "Music", "Silent"]}
+                  />
+                  <Field label="Source or link" path={"beat." + i + ".source"} value={b.source} />
+                  <Field label="Custom shot" path={"beat." + i + ".shot"} value={b.shot} />
+                  <div className="flex items-end">
+                    <Action act="libraryShot" id={i}>
+                      Add shot to library
                     </Action>
                   </div>
-                )}
-              </Section>
-            );
-          })}
-          {!v.beats.length && (
-            <Section>
-              <Empty>Choose an approach in Plan, or add your first beat.</Empty>
+                </div>
+              </details>
             </Section>
-          )}
-          <div>
-            <Action act="addBeat">Add beat</Action>
+          );
+        })}
+        {!v.beats.length && (
+          <Section>
+            <Empty>Choose an approach in Plan to get an outline, or add your first beat.</Empty>
+          </Section>
+        )}
+        <div className="row">
+          <Action act="addBeat">Add beat</Action>
+          <LinkButton to={h.openVideo(v, "Plan")} variant="ghost">
+            Change approach
+          </LinkButton>
+        </div>
+        <div className="flex flex-wrap justify-between gap-2">
+          <LinkButton to={h.openVideo(v, "Plan")} icon={ArrowLeft}>
+            Plan
+          </LinkButton>
+          <div className="row">
+            <Action act="film">{v.markFilmed ? "Undo filmed" : "Mark filmed"}</Action>
+            <LinkButton to={h.openVideo(v, "Post")} primary icon={ArrowRight}>
+              Caption and post
+            </LinkButton>
           </div>
         </div>
-        <div className="stack">
-          <Section
-            title="Script overview"
-            description={`${v.beats.filter((b) => b.accepted && b.say.trim() && b.screen.trim()).length} of ${v.beats.length} beats ready · ${time}s`}
-          >
-            {state.UI.sample && v.beats.some((b) => !b.say.trim()) && (
-              <Action act="draftEmpty">Suggest empty beats</Action>
-            )}
-            {reviewNeeded && (
-              <Action act="acceptAll">Mark suggested drafts reviewed</Action>
-            )}
-          </Section>
-          <Section title="Voice notes" description={store().config.voice} />
-        </div>
       </div>
+      <aside className="stack">
+        <section className="ai-panel" aria-label="Script check">
+          <AiLabel>Script check</AiLabel>
+          <CheckList report={A.scriptCheck(v)} kind="script" />
+          <p className="text-xs text-muted-foreground">Voice: {config.voice}</p>
+        </section>
+        <Section title="Shoot list">
+          <div className="flex flex-col gap-2">
+            {v.beats.map((b, i) => (
+              <label key={b.uid} className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  className="size-4 accent-[var(--primary)]"
+                  checked={!!b.filmed}
+                  onChange={() => store().dispatch("shotDone", String(i))}
+                />
+                <span>
+                  {b.shot || "Shot not chosen"} <span className="text-muted-foreground">· beat {i + 1}</span>
+                </span>
+              </label>
+            ))}
+            {!v.beats.length && <Empty>No beats yet.</Empty>}
+          </div>
+          <LinkButton to={h.openVideo(v, "Brief")} icon={FileText}>
+            Open brief for filming
+          </LinkButton>
+        </Section>
+      </aside>
     </div>
   );
 }
-function Shots({ v, state }: VideoProps) {
-  return (
-    <Section title="Shot plan">
-      {v.beats.map((b, i) => (
-        <div
-          key={b.uid}
-          className="space-y-4 border-b last:border-0 pb-6 last:pb-0"
-        >
-          <div className="copy-group">
-            <h3 className="font-semibold">{b.label}</h3>
-            <p className="muted">{b.say}</p>
-          </div>
-          <Field
-            label="Shot description"
-            path={"beat." + i + ".shot"}
-            value={b.shot}
-          />
-          <div className="field-grid">
-            <Choice
-              label="Audio"
-              path={"beat." + i + ".audio"}
-              value={b.audio || ""}
-              options={["", "Voiceover", "Live sound", "Music", "Silent"]}
-            />
-            <Field
-              label="Source or link"
-              path={"beat." + i + ".source"}
-              value={b.source}
-            />
-          </div>
-          <div className="row">
-            {[...store().config.shots, ...(state.s.shots || [])].map((t) => (
-              <Action key={t} act="pickShot" id={i + "|" + t}>
-                {t}
-              </Action>
-            ))}
-            <Action act="libraryShot" id={i}>
-              Add to shot library
-            </Action>
-          </div>
-        </div>
-      ))}
-      {!v.beats.length && <Empty>Add script beats to plan shots.</Empty>}
-    </Section>
-  );
-}
-function Package({ v, state }: VideoProps) {
-  const p =
-      state.UI.pack && v.platforms.includes(state.UI.pack)
-        ? state.UI.pack
-        : v.platforms[0],
-    d = store().helpers.schedule(v, p),
-    checks = store().model.checks(v);
+const checkNames: Record<string, string> = {
+  script: "Script",
+  shots: "Shots planned",
+  filmed: "Filmed",
+  edited: "Edited",
+  captions: "Caption",
+  title: "Shorts title",
+  cover: "Cover",
+};
+function Post({ v, state }: VideoProps) {
+  const { helpers: h, model: M, assist: A } = store();
+  const { UI } = state;
+  const p = UI.pack && v.platforms.includes(UI.pack) ? UI.pack : "";
+  const d = h.schedule(v, p || v.platforms[0]);
+  const checks = M.checks(v);
+  const same = new Set(v.platforms.map((x) => v.captions[x] || "")).size <= 1;
+  const shared = v.captions[v.platforms[0]] || "";
+  const slot = A.slot(state.s);
+  const slotLabel = new Date(slot).toLocaleString("en", {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+  const scheduled = v.platforms.length > 0 && v.platforms.every((x) => h.schedule(v, x).slot);
   return (
     <div className="two-columns">
       <div className="stack">
-        <Section title="Platform package">
-          {p ? (
-            <>
-              <Tabs
-                value={p}
-                onValueChange={(value) => store().dispatch("packTab", value)}
-              >
-                <TabsList>
-                  {v.platforms.map((t) => (
-                    <TabsTrigger key={t} value={t}>
-                      {t}
-                    </TabsTrigger>
-                  ))}
-                </TabsList>
-              </Tabs>
-              <Field
-                label={"Caption for " + p}
-                path={"caption." + p}
-                value={v.captions[p]}
-                type="area"
-              />
-              <p className="text-xs text-muted-foreground">
-                {(v.captions[p] || "").length} characters
-              </p>
-              <Field
-                label="Keywords"
-                path={"delivery." + p + ".keywords"}
-                value={d.keywords}
-              />
-              <Field
-                label="Title"
-                path={
-                  p === "Shorts" ? "v.shortsTitle" : "delivery." + p + ".title"
-                }
-                value={p === "Shorts" ? v.shortsTitle : d.title}
-              />
-              <Field
-                label="Description"
-                path={"delivery." + p + ".description"}
-                value={d.description}
-                type="area"
-              />
-              {state.UI.sample && (
-                <Action act="captionSet" id={p}>
-                  Suggest captions
-                </Action>
-              )}
-              {(d.options || []).map((t, i) => (
-                <div className="flex gap-3" key={i}>
-                  <Action act="useCaption" id={p + "|" + i}>
-                    Use
-                  </Action>
-                  <p>{t}</p>
-                </div>
+        <Section>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-base font-semibold">Caption</h2>
+            <div className="flex rounded-lg bg-muted p-0.5" role="group" aria-label="Platform">
+              {["", ...v.platforms].map((x) => (
+                <Button
+                  key={x || "all"}
+                  size="sm"
+                  variant={p === x ? "outline" : "ghost"}
+                  aria-pressed={p === x}
+                  onClick={() => store().dispatch("packTab", x)}
+                >
+                  {x || "All platforms"}
+                </Button>
               ))}
+            </div>
+          </div>
+          {!v.platforms.length ? (
+            <Empty>Choose platforms in Plan › Platforms and dates.</Empty>
+          ) : p ? (
+            <>
+              <Field label={"Caption for " + p} path={"caption." + p} value={v.captions[p]} type="area" />
+              <p className="text-xs text-muted-foreground">{(v.captions[p] || "").length} characters</p>
               <div className="field-grid">
+                <Field label="Keywords" path={"delivery." + p + ".keywords"} value={d.keywords} />
                 <Field
-                  label="Post date and time"
-                  path={"delivery." + p + ".slot"}
-                  value={d.slot}
-                  type="datetime-local"
-                />
-                <Field
-                  label="Published URL"
-                  path={"delivery." + p + ".link"}
-                  value={d.link}
-                  type="url"
+                  label="Title"
+                  path={p === "Shorts" ? "v.shortsTitle" : "delivery." + p + ".title"}
+                  value={p === "Shorts" ? v.shortsTitle : d.title}
                 />
               </div>
-              <Action act="post" id={p} variant="default">
-                {d.posted ? "Undo posted" : "Mark posted"}
-              </Action>
+              <Field label="Description" path={"delivery." + p + ".description"} value={d.description} type="area" />
             </>
           ) : (
-            <Empty>Choose a platform in Plan.</Empty>
+            <>
+              <Field label="Caption for every platform" path="captionAll" value={same ? shared : ""} type="area" />
+              <p className="text-xs text-muted-foreground">
+                {same
+                  ? shared.length + " characters"
+                  : "Platforms have different captions. Typing here replaces all of them; pick a platform to edit one."}
+              </p>
+              {v.platforms.includes("Shorts") && (
+                <Field label="Shorts title" path="v.shortsTitle" value={v.shortsTitle} />
+              )}
+            </>
+          )}
+          {UI.sample && v.platforms.length > 0 && (
+            <Action act="draftCaption" icon={Sparkles} disabled={!!UI.busy}>
+              <Busy act="draftCaption">{shared ? "Redraft caption" : "Draft caption from script"}</Busy>
+            </Action>
           )}
         </Section>
         <Section title="Cover">
-          <Field label="Frame description" path="v.frame" value={v.frame} />
-          <Field label="Cover text" path="v.cover" value={v.cover} />
-          {state.UI.sample && (
-            <Action act="coverSet">Suggest cover text</Action>
-          )}
-          {(v.coverOptions || []).map((t, i) => (
-            <div className="flex gap-3" key={i}>
-              <Action act="useCover" id={i}>
-                Use
+          <div className="field-grid">
+            <Field label="Cover text" path="v.cover" value={v.cover} />
+            <Field label="Frame" path="v.frame" value={v.frame} placeholder="Which moment to use as the cover" />
+          </div>
+          {UI.sample && <Action act="draftCover">Suggest cover</Action>}
+        </Section>
+        <Section title="When to post">
+          {scheduled ? (
+            <p>
+              Scheduled for{" "}
+              {v.platforms
+                .map((x) => x + " " + new Date(h.schedule(v, x).slot!).toLocaleString("en", { weekday: "short", day: "numeric", hour: "numeric", minute: "2-digit" }))
+                .join(", ")}
+              .
+            </p>
+          ) : (
+            <div className="row">
+              <Action act="scheduleAll" id={slot} variant="default">
+                Schedule {slotLabel}
               </Action>
-              <p>{t}</p>
+              <span className="text-xs text-muted-foreground">Next open evening on your calendar</span>
             </div>
-          ))}
+          )}
+          <details>
+            <summary className="cursor-pointer text-sm font-medium">Times and links per platform</summary>
+            <div className="mt-3 flex flex-col gap-4">
+              {v.platforms.map((x) => {
+                const dx = h.schedule(v, x);
+                return (
+                  <div key={x} className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] items-end">
+                    <Field label={x + " post time"} path={"delivery." + x + ".slot"} value={dx.slot} type="datetime-local" />
+                    <Field label={x + " published URL"} path={"delivery." + x + ".link"} value={dx.link} type="url" />
+                    <Action act="post" id={x}>
+                      {dx.posted ? "Undo posted" : "Mark posted"}
+                    </Action>
+                  </div>
+                );
+              })}
+            </div>
+          </details>
         </Section>
+        <div className="flex justify-start">
+          <LinkButton to={h.openVideo(v, "Make")} icon={ArrowLeft}>
+            Make
+          </LinkButton>
+        </div>
       </div>
-      <div className="stack">
-        <Section title="Readiness">
-          {Object.entries(checks).map(([name, ok]) => (
-            <div key={name} className="flex items-center gap-2">
-              {ok ? (
-                <CheckCircle2 className="size-4 text-emerald-600" />
-              ) : (
-                <Circle className="size-4 text-muted-foreground" />
-              )}
-              <span className="capitalize">{name}</span>
-              <span className="sr-only">{ok ? "Complete" : "Incomplete"}</span>
-            </div>
-          ))}
+      <aside className="stack">
+        <Section>
+          <div className="flex items-center justify-between">
+            <h2 className="text-base font-semibold">Ready to post?</h2>
+            <span className="text-xs font-semibold text-primary">
+              {Object.values(checks).filter(Boolean).length} of {Object.keys(checks).length}
+            </span>
+          </div>
+          <div className="flex flex-col gap-1.5">
+            {Object.entries(checks).map(([name, ok]) => (
+              <div key={name} className="flex items-center gap-2">
+                {ok ? (
+                  <CheckCircle2 className="size-4 text-[var(--good)]" />
+                ) : (
+                  <Circle className="size-4 text-muted-foreground" />
+                )}
+                <span>{checkNames[name] || name}</span>
+                <span className="sr-only">{ok ? "Complete" : "Incomplete"}</span>
+              </div>
+            ))}
+          </div>
+          <p className="text-xs text-muted-foreground">These tick themselves as you finish each part.</p>
         </Section>
-        <Section title="Production">
-          <Field
-            label="Raw footage reference"
-            path="v.footage"
-            value={v.footage}
-          />
-          <Action act="film">
-            {v.markFilmed ? "Undo filmed" : "Mark filmed"}
-          </Action>
-          <Field
-            label="Final cut link or filename"
-            path="v.cut"
-            value={v.cut}
-          />
+        <Section title="Filming and editing">
+          <Field label="Raw footage" path="v.footage" value={v.footage} placeholder="Folder or link" />
+          <Action act="film">{v.markFilmed ? "Undo filmed" : "Mark filmed"}</Action>
+          <Field label="Final cut" path="v.cut" value={v.cut} placeholder="File name or link" />
           <div className="row">
-            <Action act="edit">
-              {v.markEdited ? "Undo edited" : "Mark edited"}
-            </Action>
-            <Action
-              act="subs"
-              variant={v.subtitles ? "secondary" : "outline"}
-              aria-pressed={!!v.subtitles}
-            >
+            <Action act="edit">{v.markEdited ? "Undo edited" : "Mark edited"}</Action>
+            <Action act="subs" variant={v.subtitles ? "secondary" : "outline"} aria-pressed={!!v.subtitles}>
               Subtitles burned in
             </Action>
           </div>
         </Section>
-      </div>
+      </aside>
     </div>
   );
 }
@@ -832,52 +791,79 @@ export function VideoWorkspace({ state }: PageProps) {
     return (
       <>
         <Header title="Video not found" />
-        <LinkButton to="Pipeline">Back to pipeline</LinkButton>
+        <LinkButton to="Videos">Back to videos</LinkButton>
       </>
     );
-  const Page = { Plan, Script, Shots, Package, Brief, History }[tab] || Plan;
+  const Page = { Plan, Make, Post, Brief, History }[tab] || Plan;
+  const phase = M.phase(v);
+  const done = (st: Step) =>
+    ["Plan", "Make", "Post", "Posted"].indexOf(phase) > ["Plan", "Make", "Post"].indexOf(st);
   return (
     <>
+      <div className="no-print mb-1">
+        <a href="#Videos" className="text-sm text-primary">
+          ← Videos
+        </a>
+      </div>
       <Header
-        eyebrow={M.stage(v) + " · " + (v.assignee || "You")}
+        eyebrow={[v.approach, v.goal && "Goal: " + v.goal, v.platforms.join(", "), v.assignee || "You"]
+          .filter(Boolean)
+          .join(" · ")}
         title={h.titleOf(v)}
       >
         <LinkButton to={h.openVideo(v, "Brief")} icon={FileText}>
-          Open brief
+          Brief
         </LinkButton>
+        <OverflowMenu
+          label="More for this video"
+          items={[
+            { label: "Suggestion history", to: h.openVideo(v, "History") },
+            { label: "Archive video", act: "archiveVideo" },
+          ]}
+        />
       </Header>
-      <div className="row mb-5">
-        <Tag>{v.domain}</Tag>
-        <Tag>{v.format}</Tag>
-        {v.platforms.map((p) => (
-          <Tag key={p}>{p}</Tag>
-        ))}
-        {v.blocked && <Tag>Blocked · {v.blocked}</Tag>}
-      </div>
-      <Tabs
-        value={tab}
-        onValueChange={(t) => (location.hash = h.openVideo(v, t))}
-        className="mb-6"
-      >
-        <div className="overflow-x-auto">
-          <TabsList>
-            {["Plan", "Script", "Shots", "Package", "Brief", "History"].map(
-              (t) => (
-                <TabsTrigger key={t} value={t}>
-                  {t}
-                </TabsTrigger>
-              ),
-            )}
-          </TabsList>
+      {v.blocked && (
+        <div className="mb-3">
+          <Tag>Blocked · {v.blocked}</Tag>
         </div>
-      </Tabs>
+      )}
+      <nav aria-label="Video steps" className="grid grid-cols-3 gap-2 mb-5 no-print">
+        {steps.map(({ step, hint }, i) => (
+          <a
+            key={step}
+            href={"#" + h.openVideo(v, step)}
+            aria-current={tab === step ? "step" : undefined}
+            className={
+              "flex items-center gap-2.5 rounded-lg border bg-card px-3 py-2 " +
+              (tab === step ? "step-current" : "hover:border-primary/40")
+            }
+          >
+            <span
+              className={
+                "size-6 shrink-0 rounded-full border flex items-center justify-center text-xs font-semibold " +
+                (done(step)
+                  ? "bg-primary border-primary text-white"
+                  : tab === step
+                    ? "border-primary text-primary"
+                    : "text-muted-foreground")
+              }
+            >
+              {done(step) ? <Check className="size-3.5" /> : i + 1}
+            </span>
+            <span className="min-w-0">
+              <span className="block font-semibold leading-tight">{step}</span>
+              <span className="hidden sm:block text-xs text-muted-foreground truncate">{hint}</span>
+            </span>
+          </a>
+        ))}
+      </nav>
       <Page v={v} state={state} />
-      <details className="mt-6 border rounded-lg p-5 no-print">
+      <details className="mt-6 border rounded-lg p-4 no-print">
         <summary className="font-medium cursor-pointer">Video details</summary>
         <div className="mt-4 space-y-4">
           <Audit item={v} />
           <Field label="Blocked reason" path="v.blocked" value={v.blocked} />
-          <Action act="archiveVideo">Archive video</Action>
+          <Field label="Notes for the editor" path="v.notes" value={v.notes} type="area" />
         </div>
       </details>
     </>

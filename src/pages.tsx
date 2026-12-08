@@ -8,14 +8,14 @@ import {
   Empty,
   Action,
   LinkButton,
-  IdeaStart,
   OverflowMenu,
-  Audit,
+  AiLabel,
   store,
 } from "./components/shared";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { Label } from "./components/ui/label";
+import { Textarea } from "./components/ui/textarea";
 import { Alert, AlertDescription } from "./components/ui/alert";
 import {
   Table,
@@ -26,11 +26,9 @@ import {
   TableRow,
   TableCaption,
 } from "./components/ui/table";
-import { Tabs, TabsList, TabsTrigger } from "./components/ui/tabs";
 import {
   Plus,
   ArrowRight,
-  ArrowLeft,
   CalendarDays,
   Columns3,
   List,
@@ -38,393 +36,486 @@ import {
   User,
   CheckCircle2,
   AlertCircle,
-  Mail,
   LogIn,
   Sparkles,
-  Pin,
   ChevronLeft,
   ChevronRight,
-  Search as SearchIcon,
+  Loader2,
 } from "lucide-react";
+const goals = ["Saves", "Shares", "Comments", "Follows"];
+// Three short bars: Plan, Make, Post. Filled = done, tinted = current.
+function Progress({ v }: { v: Video }) {
+  const order = ["Plan", "Make", "Post", "Posted"];
+  const at = order.indexOf(store().model.phase(v));
+  return (
+    <span className="flex gap-1 shrink-0" aria-label={"Step: " + order[Math.min(at, 2)]}>
+      {[0, 1, 2].map((i) => (
+        <span
+          key={i}
+          className={
+            "h-1.5 w-6 rounded-full " +
+            (i < at ? "bg-primary" : i === at ? "bg-primary/40" : "bg-border")
+          }
+        />
+      ))}
+    </span>
+  );
+}
+function Busy({ act, children }: { act: string; children: React.ReactNode }) {
+  return store().read().UI.busy === act ? (
+    <>
+      <Loader2 className="animate-spin" />
+      Thinking…
+    </>
+  ) : (
+    <>{children}</>
+  );
+}
 export function Home({ state }: PageProps) {
   const { s, UI } = state,
-    { helpers: h, model: M } = store();
+    { helpers: h, model: M, assist: A } = store();
   const active = s.videos
     .filter(
       (v) =>
         !v.archived &&
-        M.stage(v) !== "Posted" &&
+        M.phase(v) !== "Posted" &&
         (UI.person === "Team" || (v.assignee || "You") === h.editingAs()),
     )
     .sort((a, b) => h.priority(a).localeCompare(h.priority(b)));
-  const week = h.days(0),
-    scheduled = s.videos
-      .filter((v) => !v.archived)
-      .flatMap((v) => v.platforms.map((p) => h.schedule(v, p).slot))
-      .filter(
-        (d): d is string =>
-          !!d &&
-          d.slice(0, 10) >= h.dayKey(week[0]) &&
-          d.slice(0, 10) <= h.dayKey(week[6]),
-      );
+  const pick = UI.sample ? A.pick(s, UI.skipPick) : null;
+  const week = h.days(0);
+  const scheduled = s.videos
+    .filter((v) => !v.archived)
+    .flatMap((v) =>
+      v.platforms
+        .map((p) => ({ v, slot: h.schedule(v, p).slot || "" }))
+        .filter((x) => x.slot),
+    );
+  const byDay = week.map((d) => ({
+    d,
+    items: [
+      ...new Map(
+        scheduled
+          .filter((x) => x.slot.startsWith(h.dayKey(d)))
+          .map((x) => [x.v.id, x.v]),
+      ).values(),
+    ],
+  }));
+  const ideas = s.bank
+    .filter((c) => !c.archived && !s.videos.some((v) => v.ideaId === c.id))
+    .slice(0, 3);
+  const today = new Date().toLocaleDateString("en", {
+    weekday: "long",
+    month: "short",
+    day: "numeric",
+  });
   return (
     <>
-      <Header eyebrow="Your workspace at a glance" title="Up next">
+      <Header eyebrow={today} title="What should you make next?">
         <Action act="person" icon={UI.person === "Team" ? Users : User}>
           {UI.person === "Team" ? "Whole team" : "Assigned to me"}
         </Action>
-        <LinkButton to="New" primary icon={Plus}>
-          New
-        </LinkButton>
       </Header>
       <div className="two-columns">
         <div className="stack">
-          <Section title="Pipeline">
-            {active.map((v) => (
-              <a
-                key={v.id}
-                href={"#" + h.openVideo(v, h.nextTab(v))}
-                className="flex items-center gap-4 rounded-lg p-3 -mx-2 hover:bg-muted transition-colors"
-              >
-                <span className="size-10 rounded-lg bg-accent flex items-center justify-center shrink-0">
-                  <ArrowRight className="size-4 text-primary" />
-                </span>
-                <div className="min-w-0 flex-1">
-                  <h3 className="font-medium">{h.titleOf(v)}</h3>
-                  <p className="text-xs text-muted-foreground mt-1">
-                    {v.blocked || M.stage(v)} · {v.assignee || "You"}
-                  </p>
-                </div>
-                <Tag>{h.nextTab(v)}</Tag>
-              </a>
-            ))}
-            {!active.length && <Empty>No active videos.</Empty>}
-            <LinkButton to="Pipeline" icon={ArrowRight}>
-              Open pipeline
-            </LinkButton>
-          </Section>
-          <Section title="Idea bank">
-            {s.bank
-              .filter(
-                (c) => !c.archived && !s.videos.some((v) => v.ideaId === c.id),
-              )
-              .slice(0, 3)
-              .map((c) => (
-                <div className="list-row" key={c.id}>
-                  <span>{c.title}</span>
-                  <IdeaStart idea={c} />
-                </div>
-              ))}
-            <LinkButton to="Ideabank">Browse ideas</LinkButton>
+          {pick ? (
+            <section className="ai-panel" aria-labelledby="pick-title">
+              <AiLabel>My pick for today</AiLabel>
+              <div className="space-y-1">
+                <h2 id="pick-title" className="text-xl font-semibold">
+                  {pick.title}
+                </h2>
+                <p className="text-foreground/80 leading-snug">{pick.reason}</p>
+              </div>
+              <div className="row">
+                {pick.tags.map((t) => (
+                  <Tag key={t}>{t}</Tag>
+                ))}
+              </div>
+              <div className="row">
+                <Action act="develop" id={pick.id} variant="default" icon={ArrowRight}>
+                  Make this video
+                </Action>
+                <Action act="skipPick">Show another</Action>
+                <LinkButton to="New" variant="ghost">
+                  Something else
+                </LinkButton>
+              </div>
+            </section>
+          ) : (
+            <Section
+              title="Start something new"
+              description="Describe an idea and get a few ways to make it, or start from your ideas."
+            >
+              <div className="row">
+                <LinkButton to="New" primary icon={Plus}>
+                  New video
+                </LinkButton>
+                <LinkButton to="Ideas">Browse ideas</LinkButton>
+              </div>
+            </Section>
+          )}
+          <Section title="Keep going">
+            <div className="-my-2">
+              {active.map((v) => {
+                const next = M.nextStep(v);
+                return (
+                  <a
+                    key={v.id}
+                    href={"#" + h.openVideo(v, next.step)}
+                    className="flex items-center gap-3 border-b last:border-0 py-2.5 hover:bg-muted/50 -mx-2 px-2 rounded-md"
+                  >
+                    <div className="min-w-0 flex-1 space-y-0">
+                      <h3 className="font-medium leading-snug">{h.titleOf(v)}</h3>
+                      <p className="text-xs text-muted-foreground">
+                        Next: <span className="text-foreground font-medium">{next.label}</span>
+                        {v.blocked ? " · Blocked: " + v.blocked : ""}
+                        {UI.person === "Team" ? " · " + (v.assignee || "You") : ""}
+                      </p>
+                    </div>
+                    <Progress v={v} />
+                    <span className="hidden sm:inline-flex text-xs font-medium text-primary items-center gap-1">
+                      Continue <ArrowRight className="size-3.5" />
+                    </span>
+                  </a>
+                );
+              })}
+            </div>
+            {!active.length && <Empty>Nothing in progress. Start a video above.</Empty>}
           </Section>
         </div>
         <div className="stack">
           <Section title="This week">
-            <div className="grid grid-cols-7 gap-1">
-              {week.map((d) => (
-                <div
-                  className={
-                    "text-center rounded-lg py-3 " +
-                    (h.dayKey(d) === h.dayKey(new Date())
-                      ? "bg-accent text-primary"
-                      : "bg-muted/50")
-                  }
-                  key={h.dayKey(d)}
-                >
-                  <p className="text-xs mb-2">
-                    {d.toLocaleDateString("en", { weekday: "narrow" })}
-                  </p>
-                  <p className="font-semibold">{d.getDate()}</p>
+            <div className="flex flex-col gap-1.5">
+              {byDay.map(({ d, items }) => (
+                <div key={h.dayKey(d)} className="flex items-center gap-3">
                   <span
                     className={
-                      "mx-auto mt-2 block size-1 rounded-full " +
-                      (scheduled.some((t) => t.startsWith(h.dayKey(d)))
-                        ? "bg-primary"
-                        : "bg-border")
+                      "w-14 shrink-0 text-xs " +
+                      (h.dayKey(d) === h.dayKey(new Date())
+                        ? "font-semibold text-primary"
+                        : "text-muted-foreground")
                     }
-                  />
+                  >
+                    {d.toLocaleDateString("en", { weekday: "short", day: "numeric" })}
+                  </span>
+                  {items.length ? (
+                    <div className="flex-1 min-w-0 flex flex-col gap-1">
+                      {items.map((v) => (
+                        <a
+                          key={v.id}
+                          href={"#" + h.openVideo(v, "Post")}
+                          className="block truncate rounded-md bg-accent px-2 py-1 text-xs font-medium text-primary"
+                        >
+                          {h.titleOf(v)}
+                        </a>
+                      ))}
+                    </div>
+                  ) : (
+                    <span className="text-xs text-muted-foreground">—</span>
+                  )}
                 </div>
               ))}
             </div>
-            <p className="muted">{scheduled.length} deliverables scheduled</p>
-            <LinkButton to="Calendar" icon={CalendarDays}>
-              Open calendar
+            <LinkButton to="Videos" icon={CalendarDays}>
+              Calendar
             </LinkButton>
           </Section>
-          <Section title="Pipeline by stage">
-            {M.stages.map((st) => (
-              <div
-                key={st}
-                className="flex items-center justify-between text-sm"
-              >
-                <span className="text-muted-foreground">{st}</span>
-                <Tag>
-                  {
-                    s.videos.filter((v) => !v.archived && M.stage(v) === st)
-                      .length
-                  }
-                </Tag>
+          <Section title="From your ideas">
+            {ideas.map((c) => (
+              <div className="list-row py-2" key={c.id}>
+                <span className="min-w-0">{c.title}</span>
+                <Action act="develop" id={c.id}>
+                  Make
+                </Action>
               </div>
             ))}
+            {!ideas.length && <Empty>No unused ideas yet.</Empty>}
+            <QuickCapture />
           </Section>
         </div>
       </div>
     </>
   );
 }
+function QuickCapture() {
+  const UI = store().read().UI;
+  return (
+    <form
+      className="flex gap-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        store().dispatch("quickIdea");
+      }}
+    >
+      <Label htmlFor="quick-idea" className="sr-only">
+        Quick capture
+      </Label>
+      <Input
+        id="quick-idea"
+        placeholder="Jot an idea and press Enter"
+        value={UI.newTitle}
+        onChange={(e) => store().setField("ui.newTitle", e.target.value)}
+      />
+      <Button type="submit" variant="outline" size="sm" className="h-9">
+        Add
+      </Button>
+    </form>
+  );
+}
 export function NewVideo({ state }: PageProps) {
   const { s, UI } = state,
-    { model: M, helpers: h } = store();
+    { helpers: h } = store();
   return (
     <>
-      <Header eyebrow="Start a video" title="New" />
-      <div className="stack">
-        <Section
-          title="What is your video about?"
-          description="Enter a working title to start planning. Your video will appear in Pipeline."
-        >
-          <Field label="Working title" path="ui.newTitle" value={UI.newTitle} />
-          <div className="row">
-            <Action act="startVideo" variant="default">
-              Start video
-            </Action>
-            <LinkButton to="Ideabank">Choose from idea bank</LinkButton>
-          </div>
-        </Section>
-        <Section
-          title="Need a starting point?"
-          description="Choose topics to influence the sample suggestions. AI generation is not connected in this preview."
-        >
-          <div className="row">
-            {M.domains.map((d, i) => (
-              <Action
-                key={d}
-                act="weight"
-                id={i}
-                variant={s.weights[i] ? "secondary" : "outline"}
-              >
-                {d}
-                {s.weights[i] ? ` · ${s.weights[i]}` : ""}
-              </Action>
-            ))}
-          </div>
-          <div className="field-grid">
-            <Choice
-              label="Goal"
-              path="s.goal"
-              value={s.goal}
-              options={["Shares", "Saves", "Comments", "Follows"]}
+      <Header eyebrow="Start a video" title="What's the video about?" />
+      <div className="stack max-w-4xl">
+        <Section>
+          <div className="space-y-2">
+            <Label htmlFor="about">
+              Say it however it comes out. A sentence or two is plenty.
+            </Label>
+            <Textarea
+              id="about"
+              rows={3}
+              value={UI.about}
+              placeholder="e.g. Outlining a novel is like a training plan. You don't run a marathon on day one."
+              onChange={(e) => store().setField("ui.about", e.target.value)}
             />
-            <Field label="Topic or inspiration" path="s.seed" value={s.seed} />
           </div>
-          <Field
-            label="Direction for suggestions"
-            path="s.steer"
-            value={s.steer}
-          />
-          <div className="row">
-            {UI.sample && (
-              <Action act="generate" variant="default">
-                Suggest 6 sample ideas
+          <div className="grid gap-3 sm:grid-cols-[200px_1fr] items-end">
+            <Choice label="Goal" path="s.goal" value={s.goal} options={goals} />
+            <div className="row sm:justify-end">
+              {UI.sample && (
+                <Action act="directions" variant="default" icon={Sparkles} disabled={!!UI.busy}>
+                  <Busy act="directions">Show me ways to make it</Busy>
+                </Action>
+              )}
+              <LinkButton to="Ideas">Pick from my ideas</LinkButton>
+              <Action act="startBlank" variant="ghost" icon={Plus}>
+                Start blank
               </Action>
-            )}
-            <Action act="samples">
-              {UI.sample ? "Hide suggestions" : "Show suggestions"}
-            </Action>
+            </div>
           </div>
         </Section>
-        {UI.sample && (
+        {UI.directions.length > 0 && (
           <>
-            <h2 className="text-lg font-semibold">Suggested ideas</h2>
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h2 className="text-lg font-semibold">
+                {UI.directions.length} ways to make this
+              </h2>
+              <p className="text-xs text-muted-foreground">
+                {UI.directionSource === "Claude"
+                  ? "Suggested by Claude"
+                  : "Built-in suggestions"}{" "}
+                · each sets the approach, hook and outline
+              </p>
+            </div>
             <div className="cards">
-              {s.concepts.map((c) => (
-                <Section key={c.id}>
-                  <div className="copy-group">
-                    <div className="flex items-start justify-between gap-3">
-                      <h3 className="text-base font-semibold">{c.title}</h3>
-                      <OverflowMenu
-                        label={"Actions for " + c.title}
-                        items={[
-                          {
-                            label: s.bank.some(
-                              (x) => x.id === c.id && !x.archived,
-                            )
-                              ? "Saved to idea bank"
-                              : "Save to idea bank",
-                            act: "save",
-                            id: c.id,
-                            disabled: s.bank.some(
-                              (x) => x.id === c.id && !x.archived,
-                            ),
-                          },
-                          {
-                            label: c.pinned
-                              ? "Unpin suggestion"
-                              : "Pin suggestion",
-                            act: "pin",
-                            id: c.id,
-                          },
-                          {
-                            label: "Discard suggestion",
-                            act: "discard",
-                            id: c.id,
-                          },
-                        ]}
-                      />
-                    </div>
-                    <p className="muted">{c.angle}</p>
+              {UI.directions.map((d, i) => (
+                <Section
+                  key={d.approach + i}
+                  className={d.recommended ? "border-primary border-2" : ""}
+                >
+                  <div className="flex items-center justify-between">
+                    <Tag>{d.approach}</Tag>
+                    {d.recommended && (
+                      <span className="text-xs font-semibold text-primary">Recommended</span>
+                    )}
                   </div>
-                  <details>
-                    <summary className="cursor-pointer text-sm font-medium">
-                      Hook options
-                    </summary>
-                    <div className="space-y-2 mt-3 text-muted-foreground">
-                      {(c.hooks || h.hooks(c)).slice(0, 3).map((t) => (
-                        <p key={t}>{t}</p>
-                      ))}
-                    </div>
-                  </details>
-                  <div className="row">
-                    <IdeaStart idea={c} />
-                    <div className="ml-auto row">
-                      <Tag>{c.domain}</Tag>
-                      {c.pinned && (
-                        <span className="text-xs text-muted-foreground">
-                          Pinned
-                        </span>
-                      )}
-                    </div>
+                  <div className="space-y-1">
+                    <p className="text-base font-semibold leading-snug">“{d.hook}”</p>
+                    <p className="muted leading-snug">{d.why}</p>
                   </div>
+                  <p className="text-xs text-muted-foreground">{d.beats.join(" → ")}</p>
+                  <Action
+                    act="useDirection"
+                    id={i}
+                    variant={d.recommended ? "default" : "outline"}
+                  >
+                    Use this
+                  </Action>
                 </Section>
               ))}
             </div>
+            <p className="text-sm text-muted-foreground">
+              Not quite right? Add more detail above and ask again, or start blank
+              and choose everything yourself.
+            </p>
           </>
         )}
+        {!UI.sample && (
+          <p className="text-sm text-muted-foreground">
+            Suggestions are off. Start blank to plan everything yourself, or turn
+            suggestions on from the sidebar.
+          </p>
+        )}
+        {(() => {
+          const recent = s.videos.filter((v) => !v.archived).slice(0, 3);
+          return recent.length ? (
+            <p className="text-xs text-muted-foreground">
+              Recently started:{" "}
+              {recent.map((v, i) => (
+                <React.Fragment key={v.id}>
+                  {i > 0 && ", "}
+                  <a className="text-primary" href={"#" + h.openVideo(v)}>
+                    {h.titleOf(v)}
+                  </a>
+                </React.Fragment>
+              ))}
+            </p>
+          ) : null;
+        })()}
       </div>
     </>
   );
 }
 export function Bank({ state }: PageProps) {
   const { s, UI } = state,
-    h = store().helpers;
+    { helpers: h, assist: A } = store();
   const ideas = [...s.bank, ...s.analogies].filter(
     (c) =>
       !c.archived &&
-      (UI.bank === "All types" || h.ideaType(c) === UI.bank) &&
+      (UI.bank === "All types" ||
+        (UI.bank === "Ready to make"
+          ? A.ideaReady(c) && h.ideaType(c) !== "Analogy"
+          : UI.bank === "Needs an angle"
+            ? !A.ideaReady(c)
+            : h.ideaType(c) === UI.bank)) &&
       (c.title + " " + h.ideaDescription(c))
         .toLowerCase()
         .includes(UI.filter.toLowerCase()),
   );
   return (
     <>
-      <Header
-        eyebrow="Collect now. Create when you’re ready."
-        title="Idea bank"
-      >
-        <Action act="capture" variant="default">
-          Add idea
-        </Action>
+      <Header eyebrow="Collect now. Make when you're ready." title="Ideas">
+        <Action act="capture">Add with details</Action>
       </Header>
-      <div className="grid sm:grid-cols-[200px_1fr] gap-4 mb-6">
-        <Choice
-          label="Idea Type"
-          path="ui.bank"
-          value={UI.bank}
-          options={["All types", "Idea", "Analogy", "Series"]}
-        />
-        <Field
-          label="Search"
-          path="ui.filter"
-          value={UI.filter}
-          placeholder="Search titles and descriptions…"
-        />
-      </div>
-      <div className="cards">
-        {ideas.map((c) => {
-          const linked = s.videos.find((v) => v.ideaId === c.id && !v.archived);
-          const target = linked ? h.openVideo(linked) : undefined;
-          return (
-            <Section
-              key={c.id}
-              className="relative py-3 [&>[data-slot=card-content]]:px-3 [&>[data-slot=card-content]]:space-y-2 hover:border-primary/40 transition-colors"
-            >
-              <div className="space-y-0">
-                <div className="pr-10">
-                  <h2 className="text-base font-semibold leading-snug break-words">
-                    {target ? (
-                      <a
-                        href={"#" + target}
-                        className="after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:ring-2 after:rounded-xl"
-                        aria-label={"Open video: " + c.title}
-                      >
-                        {c.title}
-                      </a>
-                    ) : (
-                      <button
-                        type="button"
-                        className="text-left after:absolute after:inset-0 after:rounded-xl focus-visible:outline-none focus-visible:after:ring-2"
-                        onClick={() => store().dispatch("editIdea", c.id)}
-                        aria-label={"Edit idea: " + c.title}
-                      >
-                        {c.title}
-                      </button>
-                    )}
-                  </h2>
-                  <div className="absolute right-2 top-2">
+      <div className="stack">
+        <Section>
+          <QuickCapture />
+        </Section>
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div className="row" role="group" aria-label="Filter ideas">
+            {["All types", "Ready to make", "Needs an angle", "Idea", "Analogy", "Series"].map(
+              (f) => (
+                <Button
+                  key={f}
+                  size="sm"
+                  variant={UI.bank === f ? "default" : "outline"}
+                  aria-pressed={UI.bank === f}
+                  onClick={() => store().dispatch("banktab", f)}
+                >
+                  {f === "All types" ? "All" : f}
+                </Button>
+              ),
+            )}
+          </div>
+          <div className="w-full sm:w-64">
+            <Label htmlFor="idea-search" className="sr-only">
+              Search ideas
+            </Label>
+            <Input
+              id="idea-search"
+              placeholder="Search ideas"
+              value={UI.filter}
+              onChange={(e) => store().setField("ui.filter", e.target.value)}
+            />
+          </div>
+        </div>
+        <div className="cards">
+          {ideas.map((c) => {
+            const linked = s.videos.find((v) => v.ideaId === c.id && !v.archived);
+            const ready = A.ideaReady(c);
+            const type = h.ideaType(c);
+            return (
+              <Section
+                key={c.id}
+                className="py-3 [&>[data-slot=card-content]]:px-3 [&>[data-slot=card-content]]:space-y-2"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span
+                    className={
+                      "rounded-full px-2 py-0.5 text-xs font-semibold " +
+                      (ready
+                        ? "bg-emerald-50 text-[var(--good)]"
+                        : "bg-amber-50 text-[var(--warn)]")
+                    }
+                  >
+                    {ready ? "Ready to make" : "Needs an angle"}
+                  </span>
+                  <div className="flex items-center gap-1">
+                    <span className="text-xs text-muted-foreground">{type}</span>
                     <OverflowMenu
                       label={"Actions for " + c.title}
                       items={[
                         { label: "Edit idea", act: "editIdea", id: c.id },
-                        ...(target
-                          ? [{ label: "Open video", to: target }]
-                          : h.ideaType(c) === "Analogy"
-                            ? [
-                                {
-                                  label: "Use for suggestions",
-                                  act: "riff",
-                                  id: c.id,
-                                },
-                              ]
-                            : [
-                                {
-                                  label: "New video",
-                                  act: "develop",
-                                  id: c.id,
-                                },
-                              ]),
                         { label: "Archive idea", act: "archiveIdea", id: c.id },
                       ]}
                     />
                   </div>
                 </div>
-                <div className="rich-content prose-preview leading-snug pointer-events-none">
-                  {c.description ? (
-                    <div
-                      dangerouslySetInnerHTML={{
-                        __html: h.richDescription(c.description),
-                      }}
-                    />
+                <div className="space-y-0">
+                  <h2 className="text-base font-semibold leading-snug break-words">
+                    {c.title}
+                  </h2>
+                  <div className="rich-content prose-preview leading-snug">
+                    {c.description ? (
+                      <div
+                        dangerouslySetInnerHTML={{
+                          __html: h.richDescription(c.description),
+                        }}
+                      />
+                    ) : (
+                      <p>{h.ideaDescription(c) || "No description yet."}</p>
+                    )}
+                  </div>
+                </div>
+                {!ready && UI.sample && (
+                  <details className="text-sm">
+                    <summary className="cursor-pointer text-primary">Suggest angles</summary>
+                    <ul className="mt-1 list-disc pl-5 text-muted-foreground">
+                      {A.angles(c).map((a) => (
+                        <li key={a}>{a}</li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
+                <div className="row">
+                  {linked ? (
+                    <LinkButton to={h.openVideo(linked)} icon={ArrowRight}>
+                      Open video
+                    </LinkButton>
+                  ) : type === "Analogy" ? (
+                    <Action act="editIdea" id={c.id}>
+                      Edit analogy
+                    </Action>
                   ) : (
-                    <p>{h.ideaDescription(c) || "No description yet."}</p>
+                    <Action act="develop" id={c.id} variant="default">
+                      Make this
+                    </Action>
                   )}
                 </div>
-              </div>
-              <div className="pointer-events-none">
-                <Tag>{h.ideaType(c)}</Tag>
-              </div>
-            </Section>
-          );
-        })}
+              </Section>
+            );
+          })}
+        </div>
+        {!ideas.length && (
+          <Section>
+            <Empty>No ideas match. Add an idea or change your filters.</Empty>
+          </Section>
+        )}
       </div>
-      {!ideas.length && (
-        <Section>
-          <Empty>No ideas match. Add an idea or change your filters.</Empty>
-        </Section>
-      )}
     </>
   );
 }
-export function Pipeline({ state }: PageProps) {
+const columns: { phase: Phase; title: string }[] = [
+  { phase: "Plan", title: "Plan" },
+  { phase: "Make", title: "Make" },
+  { phase: "Post", title: "Post" },
+  { phase: "Posted", title: "Posted" },
+];
+export function Videos({ state }: PageProps) {
   const { s, UI } = state,
     { model: M, helpers: h } = store();
   const videos = s.videos.filter(
@@ -436,186 +527,236 @@ export function Pipeline({ state }: PageProps) {
       (!UI.owner ||
         (v.assignee || "You").toLowerCase().includes(UI.owner.toLowerCase())),
   );
+  const filtered =
+    UI.domain !== "All" || UI.platform !== "All" || UI.type !== "All" || !!UI.owner;
   return (
     <>
-      <Header eyebrow="From first thought to published video" title="Pipeline">
-        <Action act="view" icon={UI.list ? Columns3 : List}>
-          {UI.list ? "Board view" : "List view"}
-        </Action>
-        <LinkButton to="New" primary icon={Plus}>
-          New
-        </LinkButton>
-      </Header>
-      <div className="grid sm:grid-cols-2 xl:grid-cols-4 gap-4 mb-6">
-        <Choice
-          label="Domain"
-          path="ui.domain"
-          value={UI.domain}
-          options={["All", ...M.domains]}
-        />
-        <Choice
-          label="Platform"
-          path="ui.platform"
-          value={UI.platform}
-          options={["All", ...M.platforms]}
-        />
-        <Choice
-          label="Approach"
-          path="ui.type"
-          value={UI.type}
-          options={["All", ...Object.keys(M.structures)]}
-        />
-        <Field label="Assignee" path="ui.owner" value={UI.owner} />
-      </div>
-      <div className={UI.list ? "stack" : "overflow-x-auto pb-4"}>
-        <div className={UI.list ? "stack" : "flex gap-4 min-w-max"}>
-          {M.stages.map((stage) => (
-            <section
-              key={stage}
-              className={
-                UI.list
-                  ? "rounded-xl border p-4"
-                  : "w-64 rounded-xl bg-muted/70 p-3"
-              }
+      <Header eyebrow="Every video, with the one thing it needs next" title="Videos">
+        <div className="flex rounded-lg bg-muted p-0.5" role="group" aria-label="View">
+          {(
+            [
+              ["Board", Columns3],
+              ["Calendar", CalendarDays],
+              ["List", List],
+            ] as const
+          ).map(([view, Icon]) => (
+            <Button
+              key={view}
+              size="sm"
+              variant={UI.view === view ? "outline" : "ghost"}
+              aria-pressed={UI.view === view}
+              onClick={() => store().dispatch("setView", view)}
             >
-              <div className="flex justify-between items-center mb-4">
-                <h2 className="text-sm font-medium">{stage}</h2>
-                <Tag>{videos.filter((v) => M.stage(v) === stage).length}</Tag>
-              </div>
-              <div className="stack">
-                {videos
-                  .filter((v) => M.stage(v) === stage)
-                  .map((v) => (
-                    <a
-                      key={v.id}
-                      href={"#" + h.openVideo(v, h.nextTab(v))}
-                      className="rounded-lg border bg-card p-4 shadow-xs hover:border-primary/50 transition-colors"
-                    >
-                      <h3 className="font-medium leading-snug">
-                        {h.titleOf(v)}
-                      </h3>
-                      <p className="text-xs text-muted-foreground mt-1.5">
-                        {v.domain} · {v.assignee || "You"}
-                      </p>
-                      {v.blocked && (
-                        <div className="mt-3">
-                          <Tag>Blocked: {v.blocked}</Tag>
-                        </div>
-                      )}
-                    </a>
-                  ))}
-              </div>
-            </section>
+              <Icon />
+              {view}
+            </Button>
           ))}
         </div>
-      </div>
+        <LinkButton to="New" primary icon={Plus}>
+          New video
+        </LinkButton>
+      </Header>
+      <details className="mb-4" open={filtered}>
+        <summary className="cursor-pointer text-sm font-medium">
+          Filter{filtered ? " (on)" : ""}
+        </summary>
+        <div className="grid sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-3">
+          <Choice label="Domain" path="ui.domain" value={UI.domain} options={["All", ...M.domains]} />
+          <Choice
+            label="Platform"
+            path="ui.platform"
+            value={UI.platform}
+            options={["All", ...M.platforms]}
+          />
+          <Choice
+            label="Approach"
+            path="ui.type"
+            value={UI.type}
+            options={["All", ...Object.keys(store().config.approaches)]}
+          />
+          <Field label="Assignee" path="ui.owner" value={UI.owner} />
+        </div>
+      </details>
+      {UI.view === "Calendar" ? (
+        <CalendarView state={state} />
+      ) : UI.view === "List" ? (
+        <Section>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Video</TableHead>
+                <TableHead>Next step</TableHead>
+                <TableHead>Stage</TableHead>
+                <TableHead>Assignee</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {videos.map((v) => (
+                <TableRow key={v.id}>
+                  <TableCell>
+                    <a className="font-medium hover:text-primary" href={"#" + h.openVideo(v)}>
+                      {h.titleOf(v)}
+                    </a>
+                  </TableCell>
+                  <TableCell>{M.nextStep(v).label}</TableCell>
+                  <TableCell className="text-muted-foreground">{M.stage(v)}</TableCell>
+                  <TableCell className="text-muted-foreground">{v.assignee || "You"}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </Section>
+      ) : (
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4 items-start">
+          {columns.map((col) => {
+            const list = videos.filter((v) => M.phase(v) === col.phase);
+            return (
+              <section key={col.phase} className="rounded-xl bg-muted/70 p-2.5 flex flex-col gap-2">
+                <div className="flex justify-between items-center px-1">
+                  <h2 className="text-sm font-semibold">{col.title}</h2>
+                  <span className="text-xs text-muted-foreground">{list.length}</span>
+                </div>
+                {list.map((v) => {
+                  const next = M.nextStep(v);
+                  const due = v.filmBy && col.phase !== "Posted" ? v.filmBy : "";
+                  return (
+                    <a
+                      key={v.id}
+                      href={"#" + h.openVideo(v, next.step)}
+                      className="rounded-lg border bg-card p-3 hover:border-primary/50 transition-colors space-y-1"
+                    >
+                      <h3 className="font-medium leading-snug">{h.titleOf(v)}</h3>
+                      {col.phase !== "Posted" && (
+                        <p className="text-xs font-medium text-primary">→ {next.label}</p>
+                      )}
+                      <p className="text-xs text-muted-foreground">
+                        {M.stage(v)} · {v.assignee || "You"}
+                        {due ? " · film by " + due : ""}
+                      </p>
+                      {v.blocked && <Tag>Blocked: {v.blocked}</Tag>}
+                    </a>
+                  );
+                })}
+                {!list.length && (
+                  <p className="px-1 py-3 text-xs text-muted-foreground">
+                    {col.phase === "Posted"
+                      ? "Posted videos land here."
+                      : "Nothing here."}
+                  </p>
+                )}
+              </section>
+            );
+          })}
+        </div>
+      )}
     </>
   );
 }
-export function Calendar({ state }: PageProps) {
-  const { s } = state,
+function CalendarView({ state }: PageProps) {
+  const { s, UI } = state,
     { model: M, helpers: h } = store(),
     week = h.days(),
     videos = s.videos.filter((v) => !v.archived);
   return (
-    <>
-      <Header eyebrow="Publishing schedule" title="Calendar">
+    <div className="stack">
+      <div className="row">
         <Action act="week" id="-1" icon={ChevronLeft} iconOnly>
           Previous week
         </Action>
         <Action act="week" id="0">
-          Today
+          This week
         </Action>
         <Action act="week" id="1" icon={ChevronRight} iconOnly>
           Next week
         </Action>
-      </Header>
+        {UI.week !== 0 && (
+          <span className="text-xs text-muted-foreground">
+            Week of {week[0].toLocaleDateString()}
+          </span>
+        )}
+      </div>
       <Section>
-        <Table className="min-w-[850px]">
-          <TableCaption>Week of {week[0].toLocaleDateString()}</TableCaption>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Platform</TableHead>
-              {week.map((d) => (
-                <TableHead key={h.dayKey(d)}>
-                  {d.toLocaleDateString("en", {
-                    weekday: "short",
-                    day: "numeric",
-                    month: "short",
-                  })}
-                </TableHead>
-              ))}
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {M.platforms.map((p) => (
-              <TableRow key={p}>
-                <TableHead>{p}</TableHead>
+        <div className="overflow-x-auto">
+          <Table className="min-w-[850px]">
+            <TableCaption>Week of {week[0].toLocaleDateString()}</TableCaption>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Platform</TableHead>
                 {week.map((d) => (
-                  <TableCell
-                    key={h.dayKey(d)}
-                    className="align-top h-24 max-w-40"
-                    onDragOver={(e) => e.preventDefault()}
-                    onDrop={(e) => {
-                      e.preventDefault();
-                      store().scheduleVideo(
-                        e.dataTransfer.getData("text/plain"),
-                        p,
-                        h.dayKey(d) + "T12:00",
-                      );
-                    }}
-                  >
-                    {videos
-                      .filter(
-                        (v) =>
-                          v.platforms.includes(p) &&
-                          h.schedule(v, p).slot?.startsWith(h.dayKey(d)),
-                      )
-                      .map((v) => (
-                        <a
-                          className="block rounded-md bg-accent p-2 text-xs mb-2"
-                          key={v.id}
-                          href={"#" + h.openVideo(v, "Package")}
-                        >
-                          {v.title}
-                          {M.stages.indexOf(M.stage(v)) < 5 && (
-                            <span className="block text-destructive mt-1">
-                              At risk
-                            </span>
-                          )}
-                        </a>
-                      ))}
-                  </TableCell>
+                  <TableHead key={h.dayKey(d)}>
+                    {d.toLocaleDateString("en", {
+                      weekday: "short",
+                      day: "numeric",
+                      month: "short",
+                    })}
+                  </TableHead>
                 ))}
               </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+            </TableHeader>
+            <TableBody>
+              {M.platforms.map((p) => (
+                <TableRow key={p}>
+                  <TableHead>{p}</TableHead>
+                  {week.map((d) => (
+                    <TableCell
+                      key={h.dayKey(d)}
+                      className="align-top h-20 max-w-40"
+                      onDragOver={(e) => e.preventDefault()}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        store().scheduleVideo(
+                          e.dataTransfer.getData("text/plain"),
+                          p,
+                          h.dayKey(d) + "T12:00",
+                        );
+                      }}
+                    >
+                      {videos
+                        .filter(
+                          (v) =>
+                            v.platforms.includes(p) &&
+                            h.schedule(v, p).slot?.startsWith(h.dayKey(d)),
+                        )
+                        .map((v) => (
+                          <a
+                            className="block rounded-md bg-accent p-2 text-xs mb-2"
+                            key={v.id}
+                            href={"#" + h.openVideo(v, "Post")}
+                          >
+                            {v.title}
+                            {M.stages.indexOf(M.stage(v)) < 5 && (
+                              <span className="block text-destructive mt-1">At risk</span>
+                            )}
+                          </a>
+                        ))}
+                    </TableCell>
+                  ))}
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
       </Section>
-      <div className="mt-5">
-        <Section title="Ready, not scheduled">
-          {videos
-            .filter((v) => M.stage(v) === "Ready to post")
-            .map((v) => (
-              <div
-                key={v.id}
-                draggable
-                onDragStart={(e) => e.dataTransfer.setData("text/plain", v.id)}
-              >
-                <LinkButton to={h.openVideo(v, "Package")}>
-                  {v.title}
-                </LinkButton>
-                <p className="muted mt-2">
-                  Drag to a platform and day, or open the package to set a time.
-                </p>
-              </div>
-            ))}
-          {!videos.some((v) => M.stage(v) === "Ready to post") && (
-            <Empty>No finished packages waiting for a date.</Empty>
-          )}
-        </Section>
-      </div>
-    </>
+      <Section title="Ready, not scheduled">
+        {videos
+          .filter((v) => M.stage(v) === "Ready to post")
+          .map((v) => (
+            <div
+              key={v.id}
+              draggable
+              onDragStart={(e) => e.dataTransfer.setData("text/plain", v.id)}
+            >
+              <LinkButton to={h.openVideo(v, "Post")}>{v.title}</LinkButton>
+              <p className="muted mt-2">
+                Drag to a platform and day, or open Post to pick a time.
+              </p>
+            </div>
+          ))}
+        {!videos.some((v) => M.stage(v) === "Ready to post") && (
+          <Empty>No finished packages waiting for a date.</Empty>
+        )}
+      </Section>
+    </div>
   );
 }
 export function Search({ state }: PageProps) {

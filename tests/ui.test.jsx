@@ -31,11 +31,13 @@ function setup() {
     render: () => renderToStaticMarkup(<App />),
   };
 }
-test("React routes render shadcn controls and all video workflow tabs", () => {
+test("React routes render shadcn controls and the Plan, Make, Post steps", () => {
   const a = setup();
   for (const page of [
     "Home",
     "New",
+    "Ideas",
+    "Videos",
     "Ideabank",
     "Pipeline",
     "Calendar",
@@ -50,19 +52,15 @@ test("React routes render shadcn controls and all video workflow tabs", () => {
     assert.doesNotMatch(html, /data-act=|Production queue|>Ideate</);
   }
   const id = a.run("s.videos[0].id");
-  for (const tab of [
-    "Plan",
-    "Script",
-    "Shots",
-    "Package",
-    "Brief",
-    "History",
-  ]) {
+  for (const tab of ["Plan", "Make", "Post", "Brief", "History", "Script", "Package"]) {
     a.ctx.location.hash = "#video/" + id + "/" + tab;
     const html = a.render();
-    assert.match(html, /role="tablist"/);
+    assert.match(html, /aria-label="Video steps"/);
     assert.match(html, /data-slot="card"/);
+    assert.doesNotMatch(html, /role="tablist"/);
   }
+  a.ctx.location.hash = "#video/" + id + "/Make";
+  assert.match(a.render(), /aria-current="step"[^>]*>[\s\S]*?Make/);
 });
 test("Idea Type filters and description search match the displayed cards", () => {
   const a = setup();
@@ -134,40 +132,88 @@ test("Every available approach creates its own script outline and retains an exi
   assert.equal(a.run("s.videos[0].beats[0].say"), "Keep this draft");
   assert.equal(a.run("confirmation.id"), "Story");
 });
-test("Idea cards open linked videos or edit the record and keep actions in overflow", () => {
+test("Idea cards show readiness, one main action, and keep the rest in overflow", () => {
   const a = setup();
   a.run(
-    "s.bank=[M.idea('Linked idea'),M.idea('Unlinked idea')];s.videos=[M.video(s.bank[0])]",
+    "s.bank=[M.idea('Linked idea'),M.idea('Unlinked idea')];s.bank[1].descriptionText='A clear angle with enough words to start';s.videos=[M.video(s.bank[0])]",
   );
-  a.ctx.location.hash = "#Ideabank";
+  a.ctx.location.hash = "#Ideas";
   const html = a.render();
-  assert.match(html, /aria-label="Open video: Linked idea"/);
-  assert.match(html, /aria-label="Edit idea: Unlinked idea"/);
+  assert.match(html, /Open video/);
+  assert.match(html, />Make this</);
+  assert.match(html, /Ready to make/);
+  assert.match(html, /Needs an angle/);
   assert.match(html, /aria-label="Actions for Linked idea"/);
-  assert.doesNotMatch(html, />Archive idea<|>New video</);
-  a.run("s.videos[0].archived=true");
-  assert.match(a.render(), /aria-label="Edit idea: Linked idea"/);
+  assert.doesNotMatch(html, />Archive idea</);
 });
-test("Approaches sort alphabetically and Script explains its source and autosave", () => {
+test("Plan shows recommended approaches first, and every approach on request", () => {
   const a = setup();
   const id = a.run("s.videos[0].id");
   a.ctx.location.hash = "#video/" + id + "/Plan";
-  const html = a.render();
-  const names = Object.keys(window.HooklineStore.config.approaches).sort(
-    (a, b) => a.localeCompare(b),
+  let html = a.render();
+  assert.match(html, /Recommended for Saves/);
+  const shown = (h) => (h.match(/aria-label="Select /g) || []).length;
+  assert.ok(shown(html) <= 4);
+  window.HooklineStore.dispatch("showAll");
+  html = a.render();
+  const names = Object.keys(window.HooklineStore.config.approaches).sort((a, b) =>
+    a.localeCompare(b),
   );
-  const positions = names.map((name) =>
-    html.indexOf('aria-label="Select ' + name.replaceAll("→", "→") + '"'),
-  );
-  assert.ok(
-    positions.every((p, i) => p >= 0 && (i === 0 || p > positions[i - 1])),
-  );
-  assert.doesNotMatch(html, />Use approach</);
-  a.ctx.location.hash = "#video/" + id + "/Script";
-  const script = a.render();
-  assert.match(script, /Script · Hot take/);
-  assert.match(script, /All edits save automatically/);
-  assert.doesNotMatch(script, />Accept<|>Accept all drafts</);
-  a.run("s.videos[0].beats[0].label='My custom opening'");
-  assert.match(a.render(), /customized outline/);
+  const positions = names.map((name) => html.indexOf('aria-label="Select ' + name + '"'));
+  assert.ok(positions.every((p, i) => p >= 0 && (i === 0 || p > positions[i - 1])));
+  a.ctx.location.hash = "#video/" + id + "/Make";
+  const make = a.render();
+  assert.match(make, /Script check/);
+  assert.match(make, /Edits save automatically/);
+  assert.doesNotMatch(make, />Accept<|>Accept all drafts</);
+});
+test("Plan check flags a hook without tension and applies the fix", () => {
+  const a = setup();
+  const id = a.run("s.videos[2].id");
+  a.ctx.location.hash = "#video/" + id + "/Plan";
+  const report = a.run("A.planCheck(s.videos[2])");
+  const hook = report.items.find((i) => i.id === "hook");
+  assert.equal(hook.status, "warn");
+  assert.match(a.render(), /has no tension/);
+  window.HooklineStore.dispatch("applyFix", "plan|hook");
+  assert.equal(a.run("s.videos[2].hook"), hook.fix.value);
+  assert.equal(a.run("s.videos[2].beats[0].say"), hook.fix.value);
+  assert.equal(a.run("A.planCheck(s.videos[2]).items.find(i=>i.id==='hook').status"), "good");
+});
+test("Next step walks a new video from Plan to Post", () => {
+  const a = setup();
+  a.run("globalThis.t=M.video(M.idea('Test'))");
+  assert.deepEqual({ ...a.run("M.nextStep(t)") }, { step: "Plan", label: "Say who it's for" });
+  a.run("t.audience='New writers who stall'");
+  assert.equal(a.run("M.nextStep(t).label"), "Choose how to tell it");
+  a.run("t.approach='Checklist';t.beats=M.beats('Checklist')");
+  assert.equal(a.run("M.nextStep(t).label"), "Pick a hook");
+  a.run("t.hook='Most people get this wrong'");
+  assert.equal(a.run("M.phase(t)"), "Make");
+  assert.equal(a.run("M.nextStep(t).label"), "Draft the script");
+  a.run("t.beats.forEach(b=>{b.say='Line';b.screen='Text';b.accepted=false})");
+  assert.match(a.run("M.nextStep(t).label"), /^Review 5 drafted beats$/);
+});
+test("Without Claude, suggestions use the built-in rules and can be turned off", () => {
+  const a = setup();
+  a.ctx.location.hash = "#New";
+  window.HooklineStore.setField("ui.about", "Outlining a novel is like a training plan");
+  window.HooklineStore.dispatch("directions");
+  const dirs = a.run("UI.directions");
+  assert.equal(dirs.length, 3);
+  assert.equal(dirs.filter((d) => d.recommended).length, 1);
+  assert.equal(a.run("UI.directionSource"), "Built-in");
+  let html = a.render();
+  assert.match(html, /Built-in suggestions/);
+  window.HooklineStore.dispatch("useDirection", "0");
+  assert.equal(a.run("s.videos[0].approach"), dirs[0].approach);
+  assert.equal(a.run("s.videos[0].hook"), dirs[0].hook);
+  a.ctx.location.hash = "#Home";
+  assert.match(a.render(), /My pick for today/);
+  window.HooklineStore.dispatch("toggleAssist");
+  html = a.render();
+  assert.doesNotMatch(html, /My pick for today/);
+  a.ctx.location.hash = "#New";
+  assert.doesNotMatch(a.render(), /Show me ways to make it/);
+  assert.match(a.render(), /Start blank/);
 });

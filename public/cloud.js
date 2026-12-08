@@ -35,7 +35,7 @@ async function loadServices() {
     db.connectFirestoreEmulator(store, "127.0.0.1", 18080);
   }
   await session.authStateReady();
-  return { auth, db, session, store, local };
+  return { app, auth, db, session, store, local };
 }
 function emailReturnURL() {
   const url = new URL(location.pathname, location.origin);
@@ -57,7 +57,7 @@ async function sendWorkspaceLink(email, remember) {
   }
 }
 async function connectCloud(method, email = "", password = "") {
-  const { auth, db, session, store } = await firebaseServices();
+  const { app, auth, db, session, store } = await firebaseServices();
   let user = session.currentUser;
   if (method === "link") {
     if (!auth.isSignInWithEmailLink(session, location.href))
@@ -109,6 +109,16 @@ async function connectCloud(method, email = "", password = "") {
       fail
     ),
     logout: () => auth.signOut(session),
+    // Calls the `assist` Function (Claude). The controller falls back to the
+    // built-in suggestions when this throws.
+    async assist(kind, input) {
+      const url = "https://www.gstatic.com/firebasejs/11.10.0/firebase-functions.js";
+      const fns = await import(url);
+      const call = fns.httpsCallable(fns.getFunctions(app), "assist", {
+        timeout: 7e4
+      });
+      return (await call({ kind, input })).data;
+    },
     async invite(email2) {
       await db.setDoc(ref("invites", email2), {
         invitedBy: member.uid,

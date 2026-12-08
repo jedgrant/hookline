@@ -14,16 +14,7 @@ import {
   AlertDialogCancel,
   AlertDialogAction,
 } from "./components/ui/alert-dialog";
-import {
-  Home,
-  NewVideo,
-  Bank,
-  Pipeline,
-  Calendar,
-  Search,
-  Account,
-  Team,
-} from "./pages";
+import { Home, NewVideo, Bank, Videos, Search, Account, Team } from "./pages";
 import { VideoWorkspace } from "./video";
 import { IdeaEditor } from "./components/idea-editor";
 import { Action, LinkButton, store } from "./components/shared";
@@ -31,7 +22,7 @@ import {
   Home as HomeIcon,
   Lightbulb,
   Columns3,
-  CalendarDays,
+  Sparkles,
   Search as SearchIcon,
   Users,
   UserRound,
@@ -47,9 +38,8 @@ import {
 const pages: Record<string, React.ComponentType<PageProps>> = {
   Home,
   New: NewVideo,
-  Ideabank: Bank,
-  Pipeline,
-  Calendar,
+  Ideas: Bank,
+  Videos,
   Search,
   Account,
   Team,
@@ -68,14 +58,25 @@ export function App() {
     document.title =
       (route === "video"
         ? v?.title || "Video"
-        : route === "Ideabank"
-          ? "Idea bank"
+        : route === "New"
+          ? "New video"
           : route) + " · Hookline";
   }, [
     route,
     state.route[1],
     state.s.videos.find((v) => v.id === state.route[1])?.title,
   ]);
+  useEffect(() => {
+    // Cmd+K / Ctrl+K opens search from anywhere.
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        location.hash = "Search";
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   useEffect(() => {
     const n = state.noticeState;
     if (!n) {
@@ -152,8 +153,18 @@ export function App() {
             icon={Plus}
             className="w-full h-9 hidden md:inline-flex"
           >
-            New
+            New video
           </LinkButton>
+          <a
+            href="#Search"
+            className="hidden md:flex h-9 items-center justify-between rounded-md border bg-background px-3 text-sm text-muted-foreground hover:text-foreground"
+          >
+            <span className="flex items-center gap-2">
+              <SearchIcon className="size-4" />
+              Search
+            </span>
+            <kbd className="text-xs">⌘K</kbd>
+          </a>
           <nav
             aria-label="Main navigation"
             className={
@@ -164,9 +175,8 @@ export function App() {
             {(
               [
                 ["Home", HomeIcon, "Home"],
-                ["Idea bank", Lightbulb, "Ideabank"],
-                ["Pipeline", Columns3, "Pipeline"],
-                ["Calendar", CalendarDays, "Calendar"],
+                ["Ideas", Lightbulb, "Ideas"],
+                ["Videos", Columns3, "Videos"],
                 ["Search", SearchIcon, "Search"],
               ] as const
             ).map(([label, Icon, to]) => (
@@ -175,6 +185,7 @@ export function App() {
                 asChild
                 variant={route === to ? "secondary" : "ghost"}
                 className={
+                  (to === "Search" ? "md:hidden " : "") +
                   "justify-start px-3 " +
                   (route === to ? "text-primary" : "text-muted-foreground")
                 }
@@ -197,9 +208,19 @@ export function App() {
           >
             <div className="md:hidden mb-3">
               <LinkButton to="New" primary icon={Plus}>
-                New
+                New video
               </LinkButton>
             </div>
+            <Button
+              type="button"
+              variant="ghost"
+              className="w-full justify-start text-muted-foreground"
+              aria-pressed={state.UI.sample}
+              onClick={() => api.dispatch("toggleAssist")}
+            >
+              <Sparkles />
+              Suggestions: {state.UI.sample ? "on" : "off"}
+            </Button>
             <Button
               asChild
               variant={route === "Team" ? "secondary" : "ghost"}

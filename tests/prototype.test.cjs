@@ -103,9 +103,16 @@ test("controller navigates destinations, saves, and reopens a developed concept"
   ]) {
     location.hash = "#" + page;
     run("render()");
+    // Old routes alias to the redesigned ones.
+    const expected = {
+      Ideate: "New",
+      Ideabank: "Ideas",
+      Pipeline: "Videos",
+      Calendar: "Videos",
+    };
     assert.equal(
       run("window.HooklineStore.read().route[0]"),
-      page === "Ideate" ? "New" : page,
+      expected[page] || page,
     );
   }
   run(
@@ -114,17 +121,20 @@ test("controller navigates destinations, saves, and reopens a developed concept"
   const saved = JSON.parse(store.get("hookline.studio.v1"));
   assert.equal(saved.videos.length, 4);
   const id = saved.videos[0].id;
-  for (const tab of [
-    "Plan",
-    "Script",
-    "Shots",
-    "Package",
-    "Brief",
-    "History",
-  ]) {
+  const steps = {
+    Plan: "Plan",
+    Make: "Make",
+    Post: "Post",
+    Script: "Make",
+    Shots: "Make",
+    Package: "Post",
+    Brief: "Brief",
+    History: "History",
+  };
+  for (const [tab, step] of Object.entries(steps)) {
     location.hash = "#video/" + id + "/" + tab;
     run("render()");
-    assert.equal(run("window.HooklineStore.read().route[2]"), tab);
+    assert.equal(run("window.HooklineStore.read().route[2]"), step);
   }
   run(
     "actions('approach','Hot take');actions('hook','1');actions('draftEmpty','');actions('acceptAll','');actions('addBeat','');actions('removeBeat','4');actions('rehook','');actions('captionSet','TikTok');actions('useCaption','TikTok|0');persist()",

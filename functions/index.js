@@ -1,7 +1,9 @@
 // Generated from functions/src/index.ts. Run npm run build; do not edit.
+var __create = Object.create;
 var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
 var __getOwnPropNames = Object.getOwnPropertyNames;
+var __getProtoOf = Object.getPrototypeOf;
 var __hasOwnProp = Object.prototype.hasOwnProperty;
 var __export = (target, all) => {
   for (var name in all)
@@ -15,61 +17,74 @@ var __copyProps = (to, from, except, desc) => {
   }
   return to;
 };
+var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__getProtoOf(mod)) : {}, __copyProps(
+  // If the importer is in node compatibility mode or this is not an ESM
+  // file that has been converted to a CommonJS file using a Babel-
+  // compatible transform (i.e. "__esModule" has not been set), then set
+  // "default" to the CommonJS "module.exports" for node compatibility.
+  isNodeMode || !mod || !mod.__esModule ? __defProp(target, "default", { value: mod, enumerable: true }) : target,
+  mod
+));
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 var src_exports = {};
 __export(src_exports, {
-  generateConcepts: () => generateConcepts
+  assist: () => assist
 });
 module.exports = __toCommonJS(src_exports);
 var import_node_fs = require("node:fs");
 var import_node_path = require("node:path");
+var import_sdk = __toESM(require("@anthropic-ai/sdk"));
 var import_https = require("firebase-functions/v2/https");
 var import_params = require("firebase-functions/params");
 var import_app = require("firebase-admin/app");
 var import_firestore = require("firebase-admin/firestore");
 (0, import_app.initializeApp)();
-const secret = (0, import_params.defineSecret)("ANTHROPIC_API_KEY");
-const model = (0, import_params.defineString)("ANTHROPIC_MODEL");
-const prompt = (0, import_node_fs.readFileSync)((0, import_node_path.join)(__dirname, "prompts/concepts-v1.txt"), "utf8");
-const fields = ["title", "angle", "domain", "approach"];
-const properties = Object.fromEntries(
-  fields.map((k) => [k, { type: "string" }])
-);
-properties.hooks = {
-  type: "array",
-  items: { type: "string" },
-  minItems: 3,
-  maxItems: 3
-};
-const schema = {
+const apiKey = (0, import_params.defineSecret)("ANTHROPIC_API_KEY");
+const model = (0, import_params.defineString)("ANTHROPIC_MODEL", { default: "claude-opus-5-5" });
+const effort = (0, import_params.defineString)("ANTHROPIC_EFFORT", { default: "medium" });
+const prompt = (name) => (0, import_node_fs.readFileSync)((0, import_node_path.join)(__dirname, "prompts", name + ".txt"), "utf8");
+const str = { type: "string" };
+const strs = { type: "array", items: str };
+const obj = (properties) => ({
   type: "object",
-  properties: {
-    concepts: {
+  properties,
+  required: Object.keys(properties),
+  additionalProperties: false
+});
+const status = { type: "string", enum: ["good", "warn", "todo"] };
+const schemas = {
+  directions: obj({
+    directions: {
       type: "array",
-      items: { type: "object", properties, required: [...fields, "hooks"] }
+      items: obj({ approach: str, title: str, hook: str, why: str })
     }
-  },
-  required: ["concepts"]
+  }),
+  askReview: obj({
+    verdict: str,
+    summary: str,
+    items: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          status,
+          text: str,
+          detail: str,
+          fix: obj({ label: str, field: str, value: str })
+        },
+        required: ["status", "text"],
+        additionalProperties: false
+      }
+    }
+  }),
+  suggestHooks: obj({ hooks: strs }),
+  draftScript: obj({ lines: strs, screens: strs }),
+  draftCaption: obj({ caption: str, cover: str })
 };
 const record = (value) => !!value && typeof value === "object" && !Array.isArray(value);
-const strings = (value) => Array.isArray(value) && value.every((item) => typeof item === "string");
-function requestInput(value) {
-  return record(value) && JSON.stringify(value).length <= 16e3 && typeof value.count === "number" && Number.isInteger(value.count) && value.count >= 1 && value.count <= 8 && strings(value.domains) && strings(value.approaches) && strings(value.excluded);
-}
-function validConcept(value, input) {
-  if (!record(value) || !fields.every((key) => typeof value[key] === "string" && value[key].trim()))
-    return false;
-  return input.domains.includes(String(value.domain)) && input.approaches.includes(String(value.approach)) && !input.excluded.includes(String(value.title)) && strings(value.hooks) && value.hooks.length === 3 && value.hooks.every((h) => h.trim());
-}
-function conceptsFromResponse(value) {
-  if (!record(value) || !Array.isArray(value.content)) return void 0;
-  const block = value.content.find(
-    (b) => record(b) && b.type === "tool_use" && b.name === "return_concepts"
-  );
-  return record(block) && record(block.input) ? block.input.concepts : void 0;
-}
-const generateConcepts = (0, import_https.onCall)(
-  { secrets: [secret], maxInstances: 2, timeoutSeconds: 60 },
+const efforts = ["low", "medium", "high", "xhigh", "max"];
+const assist = (0, import_https.onCall)(
+  { secrets: [apiKey], maxInstances: 3, timeoutSeconds: 90 },
   async (req) => {
     if (!req.auth) throw new import_https.HttpsError("unauthenticated", "Sign in first.");
     const db = (0, import_firestore.getFirestore)();
@@ -78,55 +93,56 @@ const generateConcepts = (0, import_https.onCall)(
         "permission-denied",
         "Workspace membership required."
       );
-    const input = req.data;
-    if (!requestInput(input))
-      throw new import_https.HttpsError("invalid-argument", "Invalid concept request.");
+    const data = req.data;
+    if (!record(data) || typeof data.kind !== "string" || !schemas[data.kind] || JSON.stringify(data.input ?? null).length > 2e4)
+      throw new import_https.HttpsError("invalid-argument", "Invalid suggestion request.");
+    const kind = data.kind;
     const usage = db.doc(
       "workspaces/default/usage/" + (/* @__PURE__ */ new Date()).toISOString().slice(0, 7)
     );
-    const cap = Number(process.env.MONTHLY_GENERATION_LIMIT || 100);
+    const cap = Number(process.env.MONTHLY_GENERATION_LIMIT || 300);
     await db.runTransaction(async (tx) => {
       const count = Number((await tx.get(usage)).data()?.requests || 0);
       if (count >= cap)
         throw new import_https.HttpsError(
           "resource-exhausted",
-          "Monthly generation limit reached."
+          "Monthly suggestion limit reached."
         );
       tx.set(usage, { requests: count + 1 }, { merge: true });
     });
-    for (let attempt = 0; attempt < 2; attempt++) {
-      const response = await fetch("https://api.anthropic.com/v1/messages", {
-        method: "POST",
-        signal: AbortSignal.timeout(24e3),
-        headers: {
-          "content-type": "application/json",
-          "x-api-key": secret.value(),
-          "anthropic-version": "2023-06-01"
-        },
-        body: JSON.stringify({
+    const client = new import_sdk.default({ apiKey: apiKey.value(), maxRetries: 1 });
+    const level = efforts.includes(effort.value()) ? effort.value() : "medium";
+    let response;
+    try {
+      response = await client.beta.messages.create(
+        {
           model: model.value(),
-          max_tokens: 3e3,
-          system: prompt,
-          messages: [{ role: "user", content: JSON.stringify(input) }],
-          tools: [
-            {
-              name: "return_concepts",
-              description: "Structured concept candidates",
-              input_schema: schema
-            }
-          ],
-          tool_choice: { type: "tool", name: "return_concepts" }
-        })
-      });
-      if (!response.ok)
-        throw new import_https.HttpsError("unavailable", "Generation unavailable.");
-      const list = conceptsFromResponse(await response.json());
-      if (Array.isArray(list) && list.length === input.count && list.every((c) => validConcept(c, input)) && new Set(list.map((c) => c.title)).size === list.length)
-        return { concepts: list };
+          max_tokens: 8e3,
+          // Thinking is always on for Opus 5.5; effort sets its depth.
+          output_config: {
+            effort: level,
+            format: { type: "json_schema", schema: schemas[kind] }
+          },
+          betas: ["server-side-fallback-2026-07-01"],
+          fallbacks: "default",
+          system: prompt("system") + "\n\n" + prompt(kind),
+          messages: [{ role: "user", content: JSON.stringify(data.input) }]
+        },
+        { timeout: 8e4 }
+      );
+    } catch (error) {
+      console.error("assist request failed", kind, error);
+      throw new import_https.HttpsError("unavailable", "Suggestions are unavailable.");
     }
-    throw new import_https.HttpsError(
-      "data-loss",
-      "Could not validate suggestions. Try again."
-    );
+    if (response.stop_reason === "refusal")
+      throw new import_https.HttpsError("failed-precondition", "No suggestion for this.");
+    const text = response.content.map((b) => b.type === "text" ? b.text : "").join("");
+    try {
+      const parsed = JSON.parse(text);
+      if (!record(parsed)) throw Error("Not an object");
+      return parsed;
+    } catch {
+      throw new import_https.HttpsError("data-loss", "Could not read suggestions.");
+    }
   }
 );

@@ -182,3 +182,25 @@
     background: white;
   }
 }
+/* AI and suggestion surfaces: one tint so people can tell help from content. */
+:root {
+  --ai-surface: #f6f3ff;
+  --ai-border: #dcd2fa;
+  --ai-ink: #4a32a8;
+  --good: #166534;
+  --warn: #b45309;
+}
+@layer components {
+  .ai-panel {
+    @apply rounded-xl border p-4 flex flex-col gap-3;
+    background: var(--ai-surface);
+    border-color: var(--ai-border);
+  }
+  .ai-label {
+    @apply flex items-center gap-1.5 text-xs font-semibold;
+    color: var(--ai-ink);
+  }
+  .step-current {
+    @apply border-primary bg-accent;
+  }
+}

@@ -90,6 +90,48 @@ const Hookline = (() => {
       return "Ready to post";
     return v.platforms.every((p) => v.delivery?.[p]?.posted) ? "Posted" : "Scheduled";
   }
+  function phase(v) {
+    if (!v.approach || !v.hook.trim() || !v.beats.length) return "Plan";
+    const st = stage(v);
+    if (["Planning", "Scripted", "Ready to film"].includes(st)) return "Make";
+    return st === "Posted" ? "Posted" : "Post";
+  }
+  function nextStep(v) {
+    const c = checks(v);
+    if (!v.approach && !(v.audience || "").trim())
+      return { step: "Plan", label: "Say who it's for" };
+    if (!v.approach) return { step: "Plan", label: "Choose how to tell it" };
+    if (!v.hook.trim()) return { step: "Plan", label: "Pick a hook" };
+    if (!v.beats.length) return { step: "Make", label: "Draft the script" };
+    const unwritten = v.beats.filter((b) => !b.say.trim() || !b.screen.trim());
+    if (unwritten.length)
+      return {
+        step: "Make",
+        label: unwritten.length === v.beats.length ? "Draft the script" : "Finish " + unwritten.length + " beat" + (unwritten.length > 1 ? "s" : "")
+      };
+    const review = v.beats.filter((b) => !b.accepted).length;
+    if (review)
+      return {
+        step: "Make",
+        label: "Review " + review + " drafted beat" + (review > 1 ? "s" : "")
+      };
+    if (!c.script) return { step: "Make", label: "Finish the script" };
+    if (!c.shots) return { step: "Make", label: "Add shot details" };
+    if (!c.filmed)
+      return {
+        step: "Make",
+        label: "Film " + v.beats.length + " shot" + (v.beats.length > 1 ? "s" : "")
+      };
+    if (!c.edited) return { step: "Post", label: "Add the final cut" };
+    if (!c.captions) return { step: "Post", label: "Write the caption" };
+    if (!c.cover) return { step: "Post", label: "Add a cover" };
+    if (!c.title) return { step: "Post", label: "Add a Shorts title" };
+    if (!v.platforms.every((p) => v.delivery?.[p]?.slot))
+      return { step: "Post", label: "Schedule it" };
+    if (!v.platforms.every((p) => v.delivery?.[p]?.posted))
+      return { step: "Post", label: "Mark it posted" };
+    return { step: "Post", label: "Posted" };
+  }
   function concepts(s) {
     const focus = domains.flatMap((d, i) => Array(s.weights[i]).fill(d));
     if (!focus.length) focus.push(...domains);
@@ -133,6 +175,8 @@ const Hookline = (() => {
     beats,
     checks,
     stage,
+    phase,
+    nextStep,
     concepts,
     seed
   };

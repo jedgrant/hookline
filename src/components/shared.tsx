@@ -345,3 +345,74 @@ export function OverflowMenu({
     </DropdownMenu>
   );
 }
+
+export function AiLabel({ children }: React.PropsWithChildren) {
+  return (
+    <p className="ai-label">
+      <Sparkles className="size-3.5" aria-hidden="true" />
+      {children}
+    </p>
+  );
+}
+const statusIcon: Record<CheckStatus, React.ReactNode> = {
+  good: <Check className="size-4 shrink-0 text-[var(--good)]" aria-label="Done" />,
+  warn: (
+    <span className="w-4 shrink-0 text-center font-bold text-[var(--warn)]" aria-label="Could be better">
+      !
+    </span>
+  ),
+  todo: (
+    <span className="w-4 shrink-0 text-center font-bold text-muted-foreground" aria-label="To do">
+      ○
+    </span>
+  ),
+};
+// Renders a plan or script check. Each fixable item gets one apply button.
+export function CheckList({
+  report,
+  kind,
+}: {
+  report: CheckReport;
+  kind: "plan" | "script" | "review";
+}) {
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="space-y-0">
+        <p className="text-base font-semibold">{report.verdict}</p>
+        {report.summary && <p className="muted">{report.summary}</p>}
+      </div>
+      <ul className="flex flex-col gap-2">
+        {report.items.map((item) => (
+          <li
+            key={item.id}
+            className={
+              "flex gap-2 leading-snug " +
+              (item.status === "warn" && item.fix
+                ? "rounded-lg border bg-card p-2.5"
+                : "")
+            }
+          >
+            {statusIcon[item.status]}
+            <div className="min-w-0 space-y-1">
+              <p className={item.status === "good" ? "" : "font-medium"}>{item.text}</p>
+              {item.detail && <p className="text-muted-foreground">{item.detail}</p>}
+              {item.fix?.value && item.fix.field?.startsWith("v.") && (
+                <p className="text-muted-foreground">Try: “{item.fix.value}”</p>
+              )}
+              {item.fix && (
+                <Action
+                  act="applyFix"
+                  id={kind + "|" + item.id}
+                  variant={item.status === "warn" ? "default" : "outline"}
+                  icon={Check}
+                >
+                  {item.fix.label}
+                </Action>
+              )}
+            </div>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
