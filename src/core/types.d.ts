@@ -1,0 +1,182 @@
+import type { JSONContent } from "@tiptap/core";
+import type { User } from "@firebase/auth";
+export {};
+declare global {
+  type IdeaType = "Idea" | "Analogy" | "Series";
+  type NoticeKind = "info" | "success" | "error";
+  type AuthMethod = "resume" | "google" | "password" | "link";
+  interface Audit {
+    creator?: string;
+    createdBy?: string;
+    editor?: string;
+    updatedBy?: string;
+    createdAt?: unknown;
+    updatedAt?: unknown;
+  }
+  interface Idea {
+    id: string;
+    title: string;
+    domain: string;
+    source: string;
+    angle: string;
+    pinned: boolean;
+    saved: boolean;
+    notes?: string;
+    ideaType?: IdeaType;
+    description?: JSONContent;
+    descriptionText?: string;
+    hooks?: string[];
+    archived?: boolean;
+    _audit?: Audit;
+  }
+  interface Beat {
+    uid: string;
+    label: string;
+    say: string;
+    screen: string;
+    accepted: boolean;
+    shot: string;
+    source: string;
+    filmed: boolean;
+    version: number;
+    seconds?: number;
+    audio?: string;
+  }
+  interface Delivery {
+    slot?: string;
+    posted?: boolean;
+    link?: string;
+    keywords?: string;
+    title?: string;
+    description?: string;
+    options?: string[];
+  }
+  interface Generation {
+    kind: string;
+    options: string[];
+    target: string;
+    at: string;
+  }
+  interface Video {
+    id: string;
+    ideaId: string;
+    title: string;
+    angle: string;
+    domain: string;
+    goal: string;
+    approach: string;
+    hook: string;
+    format: string;
+    platforms: string[];
+    beats: Beat[];
+    captions: Record<string, string>;
+    cover: string;
+    frame: string;
+    shortsTitle: string;
+    footage: string;
+    cut: string;
+    subtitles: boolean;
+    slot: string;
+    posted: string;
+    filmBy: string;
+    editBy: string;
+    notes: string;
+    history: Generation[];
+    assignee?: string;
+    analogy?: string;
+    analogyId?: string;
+    analogyApplication?: string;
+    audience?: string;
+    takeaway?: string;
+    blocked?: string;
+    steer?: string;
+    options?: string[];
+    generation?: number;
+    markFilmed?: boolean;
+    markEdited?: boolean;
+    delivery?: Record<string, Delivery>;
+    coverOptions?: string[];
+    archived?: boolean;
+    _audit?: Audit;
+  }
+  interface WorkspaceState {
+    bank: Idea[];
+    analogies: Idea[];
+    videos: Video[];
+    concepts: Idea[];
+    discarded: string[];
+    round: number;
+    weights: number[];
+    goal: string;
+    seed: string;
+    steer: string;
+    shots?: string[];
+  }
+  interface SeedFactory {
+    idea: (title: string, domain?: string, source?: string) => Idea;
+    concepts: (s: WorkspaceState) => void;
+    video: (item: Idea, goal?: string) => Video;
+    beats: (approach: string, hook?: string) => Beat[];
+  }
+  type WireRecord = Record<string, unknown>;
+  type WorkspaceRecords = Record<string, WireRecord>;
+  interface RecordChange {
+    id: string;
+    before?: WireRecord;
+    after?: WireRecord;
+  }
+  interface CloudSession {
+    user: Pick<User, "uid" | "email">;
+    initial: WorkspaceRecords;
+    listen: (
+      next: (entries: WorkspaceRecords) => void,
+      fail: (error: unknown) => void,
+    ) => () => void;
+    logout: () => Promise<void>;
+    invite: (email: string) => Promise<{ emailSent: boolean; error?: unknown }>;
+    write: (changes: RecordChange[]) => Promise<WorkspaceRecords>;
+  }
+  interface IdeaDraft {
+    id?: string;
+    title?: string;
+    ideaType: IdeaType;
+    description?: JSONContent;
+    legacyText?: string;
+    notes?: string;
+  }
+  interface SavedIdeaDraft extends IdeaDraft {
+    title: string;
+    description: JSONContent;
+    descriptionText: string;
+  }
+  interface Notice {
+    text: string;
+    kind: NoticeKind;
+    canUndo: boolean;
+  }
+  interface UIState {
+    filter: string;
+    bank: string;
+    list: boolean;
+    week: number;
+    person: string;
+    domain: string;
+    platform: string;
+    type: string;
+    owner: string;
+    q: string;
+    sample: boolean;
+    newTitle: string;
+    pack?: string;
+  }
+  type AppState = ReturnType<typeof hooklineStore.read>;
+  interface PageProps {
+    state: AppState;
+  }
+  interface VideoProps extends PageProps {
+    v: Video;
+  }
+  interface Window {
+    HooklineStore: typeof hooklineStore;
+  }
+}

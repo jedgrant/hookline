@@ -1,0 +1,43 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function member() {
+      return signedIn() && exists(/databases/$(database)/documents/workspaces/default/members/$(request.auth.uid));
+    }
+    function ownEmail(email) {
+      return signedIn() && request.auth.token.email_verified == true && request.auth.token.email.lower() == email;
+    }
+    match /workspaces/default/invites/{email} {
+      allow get: if member() || ownEmail(email);
+      allow create, update: if member() && request.resource.data.keys().hasOnly(['invitedBy','createdAt'])
+        && request.resource.data.invitedBy == request.auth.uid && request.resource.data.createdAt == request.time;
+      allow delete: if member() || ownEmail(email);
+    }
+    match /workspaces/default/members/{uid} {
+      allow get: if signedIn() && request.auth.uid == uid;
+      allow create: if signedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['email','joinedAt'])
+        && ownEmail(request.resource.data.email) && request.resource.data.joinedAt == request.time
+        && exists(/databases/$(database)/documents/workspaces/default/invites/$(request.resource.data.email))
+        && !existsAfter(/databases/$(database)/documents/workspaces/default/invites/$(request.resource.data.email));
+    }
+    match /workspaces/default/records/{id} {
+      allow read: if member();
+      function editedByMember() {
+        let audit = request.resource.data._audit;
+        return member() && audit.updatedBy == request.auth.uid && audit.updatedAt == request.time
+          && audit.editor == request.auth.token.email;
+      }
+      function originalCreator() {
+        let audit = request.resource.data._audit;
+        return audit.createdBy == request.auth.uid && audit.createdAt == request.time;
+      }
+      allow create: if editedByMember() && originalCreator();
+      allow update: if editedByMember() && (
+        (!('_audit' in resource.data) && originalCreator()) ||
+        (('_audit' in resource.data) && request.resource.data._audit.createdBy == resource.data._audit.createdBy
+          && request.resource.data._audit.createdAt == resource.data._audit.createdAt));
+    }
+  }
+}

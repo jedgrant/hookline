@@ -1,0 +1,54 @@
+{
+  "name": "hookline",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "npm run build && python3 -m http.server 5173 --bind 127.0.0.1 --directory public",
+    "check": "npm run build && npm test",
+    "test": "node --import tsx --test tests/*.test.cjs tests/*.test.jsx",
+    "deploy:preview": "npm run check && firebase hosting:channel:deploy prototype --expires 7d --project hookline-composer",
+    "emulators": "firebase emulators:start --only auth,firestore,hosting --project demo-hookline",
+    "deploy:workspace": "npm run check && firebase deploy --only firestore:rules --project hookline-composer && firebase hosting:channel:deploy prototype --expires 7d --project hookline-composer",
+    "test:firestore": "firebase emulators:exec --project demo-hookline --only auth,firestore \"node tests/firestore-emulator.cjs\"",
+    "workspace:inspect": "node scripts/workspace-admin.cjs inspect",
+    "workspace:seed": "node scripts/workspace-admin.cjs seed",
+    "workspace:invite": "node scripts/workspace-admin.cjs invite",
+    "build": "npm run typecheck && node --import tsx scripts/build.ts && tailwindcss -i src/styles.css -o public/style.css --minify",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@tiptap/core": "^3.35.2",
+    "@tiptap/pm": "^3.35.2",
+    "@tiptap/react": "^3.35.2",
+    "@tiptap/starter-kit": "^3.35.2",
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
+    "lucide-react": "^1.89.0",
+    "radix-ui": "^1.8.4",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "sonner": "^2.0.8",
+    "tailwind-merge": "^3.7.3",
+    "tw-animate-css": "^1.4.0"
+  },
+  "devDependencies": {
+    "@firebase/app": "0.13.2",
+    "@firebase/auth": "1.10.8",
+    "@firebase/firestore": "4.8.0",
+    "@tailwindcss/cli": "^4.3.5",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "esbuild": "^0.28.2",
+    "prettier": "^3.10.2",
+    "tailwindcss": "^4.3.5",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  },
+  "workspaces": [
+    "functions"
+  ],
+  "overrides": {
+    "@grpc/grpc-js": "^1.13.6"
+  }
+}

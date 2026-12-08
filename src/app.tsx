@@ -1,0 +1,338 @@
+import React, { useEffect, useSyncExternalStore, useState } from "react";
+import { createRoot } from "react-dom/client";
+import { toast } from "sonner";
+import { Toaster } from "./components/ui/sonner";
+import { TooltipProvider } from "./components/ui/tooltip";
+import { Button } from "./components/ui/button";
+import {
+  AlertDialog,
+  AlertDialogContent,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogCancel,
+  AlertDialogAction,
+} from "./components/ui/alert-dialog";
+import {
+  Home,
+  NewVideo,
+  Bank,
+  Pipeline,
+  Calendar,
+  Search,
+  Account,
+  Team,
+} from "./pages";
+import { VideoWorkspace } from "./video";
+import { IdeaEditor } from "./components/idea-editor";
+import { Action, LinkButton, store } from "./components/shared";
+import {
+  Home as HomeIcon,
+  Lightbulb,
+  Columns3,
+  CalendarDays,
+  Search as SearchIcon,
+  Users,
+  UserRound,
+  Plus,
+  Clapperboard,
+  Cloud,
+  CloudOff,
+  Loader2,
+  CheckCircle2,
+  Menu,
+  X,
+} from "lucide-react";
+const pages: Record<string, React.ComponentType<PageProps>> = {
+  Home,
+  New: NewVideo,
+  Ideabank: Bank,
+  Pipeline,
+  Calendar,
+  Search,
+  Account,
+  Team,
+  video: VideoWorkspace,
+};
+export function App() {
+  const api = store();
+  const [menuOpen, setMenuOpen] = useState(false);
+  useSyncExternalStore(api.subscribe, api.getSnapshot, api.getSnapshot);
+  const state = api.read(),
+    route = state.route[0] || "Home",
+    Page = pages[route] || Home;
+  useEffect(() => setMenuOpen(false), [route]);
+  useEffect(() => {
+    const v = state.s.videos.find((v) => v.id === state.route[1]);
+    document.title =
+      (route === "video"
+        ? v?.title || "Video"
+        : route === "Ideabank"
+          ? "Idea bank"
+          : route) + " · Hookline";
+  }, [
+    route,
+    state.route[1],
+    state.s.videos.find((v) => v.id === state.route[1])?.title,
+  ]);
+  useEffect(() => {
+    const n = state.noticeState;
+    if (!n) {
+      toast.dismiss("workspace-action");
+      return;
+    }
+    const loading = n.kind === "info" && n.text.startsWith("Saving");
+    const fn = loading
+      ? toast.loading
+      : n.kind === "error"
+        ? toast.error
+        : n.kind === "success"
+          ? toast.success
+          : toast;
+    fn(n.text, {
+      id: "workspace-action",
+      duration:
+        loading || n.kind === "error" ? Infinity : n.canUndo ? 8000 : 4000,
+      action: n.canUndo
+        ? {
+            label: "Undo",
+            onClick: (event) => {
+              event.preventDefault();
+              api.dispatch("undo");
+            },
+          }
+        : undefined,
+      onAutoClose: () => {
+        if (api.read().noticeState === n) api.dismissNotice();
+      },
+      onDismiss: () => {
+        if (api.read().noticeState === n) api.dismissNotice();
+      },
+    });
+  }, [state.noticeState]);
+  return (
+    <TooltipProvider delayDuration={300}>
+      <a
+        href="#content"
+        className="skip"
+        onClick={(event) => {
+          event.preventDefault();
+          document.getElementById("content")?.focus();
+        }}
+      >
+        Skip navigation
+      </a>
+      <div className="min-h-screen md:grid md:grid-cols-[224px_minmax(0,1fr)]">
+        <aside className="border-b md:border-b-0 md:border-r bg-card md:sticky md:top-0 md:h-screen p-4 flex flex-col gap-6">
+          <div className="flex items-center justify-between">
+            <a
+              href="#Home"
+              className="flex items-center gap-2 px-2 py-2 font-semibold text-lg tracking-tight"
+            >
+              <span className="size-8 bg-primary text-white rounded-lg flex items-center justify-center">
+                <Clapperboard className="size-4" />
+              </span>
+              Hookline
+            </a>
+            <Button
+              className="md:hidden"
+              variant="ghost"
+              size="icon"
+              aria-label="Toggle navigation"
+              aria-expanded={menuOpen}
+              onClick={() => setMenuOpen(!menuOpen)}
+            >
+              {menuOpen ? <X /> : <Menu />}
+            </Button>
+          </div>
+          <LinkButton
+            to="New"
+            primary
+            icon={Plus}
+            className="w-full h-9 hidden md:inline-flex"
+          >
+            New
+          </LinkButton>
+          <nav
+            aria-label="Main navigation"
+            className={
+              (menuOpen ? "grid" : "hidden") +
+              " grid-cols-2 md:grid md:grid-cols-1 gap-1"
+            }
+          >
+            {(
+              [
+                ["Home", HomeIcon, "Home"],
+                ["Idea bank", Lightbulb, "Ideabank"],
+                ["Pipeline", Columns3, "Pipeline"],
+                ["Calendar", CalendarDays, "Calendar"],
+                ["Search", SearchIcon, "Search"],
+              ] as const
+            ).map(([label, Icon, to]) => (
+              <Button
+                key={to}
+                asChild
+                variant={route === to ? "secondary" : "ghost"}
+                className={
+                  "justify-start px-3 " +
+                  (route === to ? "text-primary" : "text-muted-foreground")
+                }
+              >
+                <a
+                  href={"#" + to}
+                  aria-current={route === to ? "page" : undefined}
+                >
+                  <Icon />
+                  {label}
+                </a>
+              </Button>
+            ))}
+          </nav>
+          <div
+            className={
+              (menuOpen ? "block" : "hidden") +
+              " md:block md:mt-auto space-y-1 border-t pt-3"
+            }
+          >
+            <div className="md:hidden mb-3">
+              <LinkButton to="New" primary icon={Plus}>
+                New
+              </LinkButton>
+            </div>
+            <Button
+              asChild
+              variant={route === "Team" ? "secondary" : "ghost"}
+              className="w-full justify-start text-muted-foreground"
+            >
+              <a href="#Team">
+                <Users />
+                Team
+              </a>
+            </Button>
+            <Button
+              asChild
+              variant={route === "Account" ? "secondary" : "ghost"}
+              className="w-full justify-start text-muted-foreground"
+            >
+              <a href="#Account">
+                <UserRound />
+                {state.cloud ? "Account" : "Sign in"}
+              </a>
+            </Button>
+            <div className="px-3 pt-4 space-y-2 text-xs text-muted-foreground">
+              <p className="font-medium">{api.config.name}</p>
+              <div role="status" className="flex items-center gap-2">
+                {state.cloud ? (
+                  state.pending ? (
+                    <Loader2 className="size-3 animate-spin" />
+                  ) : state.failed ? (
+                    <CloudOff className="size-3" />
+                  ) : (
+                    <Cloud className="size-3" />
+                  )
+                ) : (
+                  <UserRound className="size-3" />
+                )}
+                {state.cloud
+                  ? state.failed
+                    ? "Save interrupted"
+                    : state.pending
+                      ? "Saving changes…"
+                      : "Shared workspace · Synced"
+                  : "Local preview"}
+              </div>
+              {state.failed && <Action act="retrySync">Retry save</Action>}
+            </div>
+          </div>
+        </aside>
+        <main
+          id="content"
+          tabIndex={-1}
+          className="min-w-0 px-4 py-6 sm:p-8 lg:px-10 lg:py-9 max-w-[1600px] w-full mx-auto"
+        >
+          {state.connecting ? (
+            <div className="flex items-center gap-3 py-16 justify-center">
+              <Loader2 className="size-5 animate-spin text-primary" />
+              <h1>Opening workspace…</h1>
+            </div>
+          ) : (
+            <Page
+              key={
+                route === "video" ? state.route.slice(0, 3).join("/") : route
+              }
+              state={state}
+            />
+          )}
+        </main>
+      </div>
+      {state.editorDraft && (
+        <IdeaEditor
+          key={state.editorDraft.id || "new"}
+          draft={state.editorDraft}
+        />
+      )}
+      <AlertDialog
+        open={!!state.confirmation}
+        onOpenChange={(open) => {
+          if (!open) api.cancelConfirmation();
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Replace script structure?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This replaces the current beats with the selected approach. You
+              can undo the change afterward.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Keep current beats</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() =>
+                api.dispatch("confirmApproach", state.confirmation!.id)
+              }
+            >
+              Replace structure
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+      <Toaster
+        position="bottom-right"
+        closeButton
+        visibleToasts={2}
+        toastOptions={{ className: "text-sm" }}
+      />
+    </TooltipProvider>
+  );
+}
+class ErrorBoundary extends React.Component<
+  React.PropsWithChildren,
+  { error: Error | null }
+> {
+  state: { error: Error | null } = { error: null };
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+  render() {
+    return this.state.error ? (
+      <div className="max-w-lg m-8 space-y-4">
+        <h1 className="text-xl font-semibold">This screen could not load</h1>
+        <p>Your saved workspace is still available. Reload to try again.</p>
+        <Button onClick={() => location.reload()}>Reload workspace</Button>
+        <pre className="text-xs text-muted-foreground">
+          {this.state.error.message}
+        </pre>
+      </div>
+    ) : (
+      this.props.children
+    );
+  }
+}
+if (typeof document !== "undefined" && document.getElementById("root"))
+  createRoot(document.getElementById("root")!).render(
+    <ErrorBoundary>
+      <App />
+    </ErrorBoundary>,
+  );

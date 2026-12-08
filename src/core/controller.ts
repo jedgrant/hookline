@@ -1,0 +1,1205 @@
+"use strict";
+const M = Hookline,
+  key = "hookline.studio.v1";
+let revision = 0,
+  editorDraft: IdeaDraft | null = null,
+  confirmation: { id: string } | null = null;
+const subscribers = new Set<() => void>();
+let s!: WorkspaceState;
+try {
+  s = JSON.parse(localStorage.getItem(key) || "null") as WorkspaceState;
+} catch {}
+if (!s) {
+  s = M.seed();
+  try {
+    const old = localStorage.getItem("hookline.preview.draft.v1");
+    if (old) s.bank.unshift(M.idea(old));
+  } catch {}
+}
+
+let cloud: CloudSession | null = null,
+  cloudBaseline: WorkspaceRecords | null = null,
+  localCopy: WorkspaceState | null = null,
+  connecting = false,
+  cloudStop: (() => void) | null = null;
+let snapshotVersion = 0,
+  serverRecords: WorkspaceRecords = {},
+  pending: RecordChange[][] = [],
+  saveTimer: ReturnType<typeof setTimeout> | undefined,
+  writing = false,
+  failed = false,
+  sharedMessage = "";
+const modeKey = "hookline.shared-mode";
+let emailDraft = "",
+  emailBusy = false,
+  accountBusy = false,
+  sharedKind: NoticeKind = "info",
+  sharedScope = "Account",
+  noticeState: Notice | null = null,
+  actionReceipts: { text: string; undo: boolean }[] = [];
+function friendlyError(error: unknown) {
+  const messages: Record<string, string> = {
+    "auth/invalid-credential": "The email or password is incorrect. Try again.",
+    "auth/invalid-email": "Enter a valid email address.",
+    "auth/too-many-requests":
+      "Too many attempts. Please wait a few minutes and try again.",
+    "auth/network-request-failed":
+      "Connection failed. Check your connection and try again.",
+    "auth/popup-closed-by-user":
+      "Sign-in was cancelled. Choose a sign-in method to try again.",
+    "auth/popup-blocked":
+      "Your browser blocked the sign-in window. Allow popups or use email sign-in.",
+    "permission-denied":
+      "You do not have permission to complete this action. Ask a workspace teammate for access.",
+  };
+  const detail =
+    error && typeof error === "object"
+      ? (error as { code?: string; message?: string })
+      : {};
+  return (
+    messages[detail.code || ""] ||
+    detail.message ||
+    "Something went wrong. Please try again."
+  );
+}
+function sharedFeedback(
+  text: string,
+  kind: NoticeKind = "info",
+  scope = routes()[0] || "Account",
+) {
+  sharedMessage = text;
+  sharedKind = kind;
+  sharedScope = scope;
+}
+function memoryGet(key: string) {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+function memorySet(key: string, value: string) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {}
+}
+function editingAs() {
+  return cloud?.user.email || "You";
+}
+function displayShared() {
+  let overlay = serverRecords;
+  for (const batch of pending) overlay = WorkspaceSync.overlay(overlay, batch);
+  s = WorkspaceSync.hydrate(overlay);
+  cloudBaseline = structuredClone(WorkspaceSync.records(s));
+  render();
+}
+
+function saveQueue() {
+  if (cloud)
+    memorySet("hookline.queue." + cloud.user.uid, JSON.stringify(pending));
+}
+function updateSyncLabel() {
+  render();
+}
+async function flushCloud() {
+  if (!cloud || writing || !pending.length) return;
+  const session = cloud,
+    batch = pending[0],
+    version = snapshotVersion;
+  writing = true;
+  failed = false;
+  updateSyncLabel();
+  try {
+    const committed = await session.write(batch);
+    if (cloud !== session) return;
+    if (snapshotVersion === version) Object.assign(serverRecords, committed);
+    pending.shift();
+    saveQueue();
+  } catch (error) {
+    if (cloud !== session) return;
+    failed = true;
+    note(
+      "Changes could not be saved. " +
+        friendlyError(error) +
+        " Use Retry save to try again.",
+      "error",
+    );
+  } finally {
+    if (cloud === session) {
+      writing = false;
+      displayShared();
+      updateSyncLabel();
+      if (!failed && pending.length) flushCloud();
+      else if (!failed && actionReceipts.length) {
+        const receipt = actionReceipts.at(-1)!;
+        actionReceipts = [];
+        note(receipt.text, "success", receipt.undo);
+      }
+    }
+  }
+}
+function enqueue(diff: RecordChange[]) {
+  // Consecutive keystrokes on a record share one transaction.
+  const tail =
+    pending.length > (writing ? 1 : 0) ? pending[pending.length - 1] : null;
+  if (tail) {
+    for (const edit of diff) {
+      const prior = tail.find((c) => c.id === edit.id);
+      if (prior) prior.after = edit.after;
+      else tail.push(edit);
+    }
+  } else pending.push(diff);
+  saveQueue();
+  updateSyncLabel();
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(flushCloud, 450);
+}
+async function joinWorkspace(
+  method: AuthMethod = "resume",
+  email = "",
+  password = "",
+) {
+  if (connecting || cloud) return;
+  if (["password", "link"].includes(method)) {
+    emailDraft = email;
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      sharedFeedback("Enter a valid email address.", "error");
+      render();
+      return;
+    }
+    if (method === "password" && !password) {
+      sharedFeedback("Enter your password.", "error");
+      render();
+      return;
+    }
+  }
+  if (location.protocol === "file:") {
+    note("Open the hosted preview or localhost to sign in.");
+    return;
+  }
+  connecting = true;
+  sharedFeedback("Signing in…");
+  render();
+  try {
+    const session = await connectCloud(method, email, password);
+    localCopy = s;
+    cloud = session;
+    serverRecords = session.initial;
+    failed = false;
+    try {
+      pending = JSON.parse(
+        memoryGet("hookline.queue." + session.user.uid) || "[]",
+      );
+    } catch {
+      pending = [];
+    }
+    undo.length = 0;
+    noticeState = null;
+    actionReceipts = [];
+    memorySet(modeKey, "shared");
+    sharedMessage = "";
+    if (method !== "resume" && routes()[0] === "Account")
+      location.hash = "Home";
+    displayShared();
+    cloudStop = session.listen(
+      (entries) => {
+        if (cloud !== session) return;
+        snapshotVersion++;
+        serverRecords = entries;
+        displayShared();
+      },
+      (error) => {
+        if (cloud !== session) return;
+        leaveShared(false);
+        sharedFeedback(friendlyError(error), "error", "Account");
+        location.hash = "Account";
+        render();
+      },
+    );
+    if (pending.length) flushCloud();
+    if (method !== "resume")
+      note("Signed in. Your shared workspace is ready.", "success");
+  } catch (error) {
+    sharedFeedback(friendlyError(error), "error", "Account");
+    location.hash = "Account";
+  } finally {
+    connecting = false;
+    render();
+  }
+}
+async function leaveShared(signOut = true) {
+  if (!cloud || accountBusy) return;
+  if (signOut && pending.length) {
+    note(
+      "Your changes are not saved yet. Retry saving before signing out.",
+      "error",
+    );
+    if (!failed) flushCloud();
+    return;
+  }
+  const session = cloud;
+  if (signOut) {
+    accountBusy = true;
+    sharedFeedback("Signing out…");
+    render();
+    try {
+      await session.logout();
+    } catch (error) {
+      accountBusy = false;
+      sharedFeedback("Could not sign out. " + friendlyError(error), "error");
+      render();
+      return;
+    }
+    accountBusy = false;
+  }
+  clearTimeout(saveTimer);
+  cloudStop?.();
+  cloudStop = null;
+  cloud = null;
+  writing = false;
+  failed = false;
+  pending = [];
+  actionReceipts = [];
+  cloudBaseline = null;
+  sharedMessage = "";
+  s = localCopy!;
+  localCopy = null;
+  undo.length = 0;
+  memorySet(modeKey, "local");
+  location.hash = "Account";
+  render();
+  if (signOut) note("Signed out. You are now in local preview.", "success");
+}
+async function emailAction(invitation: boolean) {
+  if (emailBusy) return;
+  const input = document.querySelector<HTMLInputElement>("#workspace-email");
+  const email = input?.value.trim().toLowerCase();
+  emailDraft = email || "";
+  if (!email || !input?.checkValidity()) {
+    sharedFeedback("Enter a valid email address.", "error");
+    render();
+    return;
+  }
+  if (invitation && email === cloud?.user.email?.toLowerCase()) {
+    sharedFeedback(
+      "You already have access. Enter your teammate’s email address.",
+      "error",
+    );
+    render();
+    return;
+  }
+  const session = cloud;
+  const feedbackScope = invitation ? "Team" : "Account";
+  const report = (text: string, kind: NoticeKind = "info") =>
+    sharedFeedback(text, kind, feedbackScope);
+  emailBusy = true;
+  report(invitation ? "Sending invitation…" : "Sending sign-in link…");
+  render();
+  try {
+    const result = invitation
+      ? await session!.invite(email)
+      : await sendWorkspaceLink(email, true);
+    if (invitation && result?.emailSent === false)
+      report(
+        "Invitation created for " +
+          email +
+          ", but the email could not be sent. " +
+          friendlyError(result.error) +
+          " Try Send invitation again, or ask them to sign in with Google.",
+        "error",
+      );
+    else
+      report(
+        invitation
+          ? "Invitation sent to " +
+              email +
+              ". They can use the email link to join."
+          : "Sign-in link sent to " +
+              email +
+              ". Check your inbox and spam folder.",
+        "success",
+      );
+  } catch (error) {
+    report(
+      (invitation
+        ? "Invitation could not be sent. "
+        : "Sign-in link could not be sent. ") + friendlyError(error),
+      "error",
+    );
+  } finally {
+    emailBusy = false;
+    render();
+  }
+}
+
+const undo: { changes: RecordChange[]; label: string }[] = [];
+const UI: UIState = {
+  filter: "",
+  bank: "All types",
+  list: false,
+  week: 0,
+  person: "Team",
+  domain: "All",
+  platform: "All",
+  type: "All",
+  owner: "",
+  q: "",
+  sample: true,
+  newTitle: "",
+};
+const esc = (x: unknown) =>
+  String(x ?? "").replace(
+    /[&<>"']/g,
+    (c) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
+        c as "&" | "<" | ">" | '"' | "'"
+      ]!,
+  );
+const routes = () => {
+  const parts = location.hash.slice(1).split("/");
+  if (parts[0] === "Ideate") parts[0] = "New";
+  return parts;
+};
+const video = () => s.videos.find((v) => v.id === routes()[1]);
+const openVideo = (v: Video, tab = "Plan") => "video/" + v.id + "/" + tab;
+function note(text: string, kind: NoticeKind = "info", canUndo = false) {
+  noticeState = { text, kind, canUndo };
+  renderNotice();
+}
+function renderNotice() {
+  render();
+}
+function actionFeedback(text: string, canUndo = false) {
+  if (cloud && pending.length) {
+    actionReceipts.push({ text, undo: canUndo });
+    note("Saving your change…", "info", canUndo);
+  } else note(text, "success", canUndo);
+}
+
+function persist() {
+  if (cloud) {
+    if (!cloudBaseline) return;
+    const next = WorkspaceSync.records(s),
+      diff = WorkspaceSync.diff(cloudBaseline, next);
+    if (diff.length) {
+      cloudBaseline = structuredClone(next);
+      enqueue(structuredClone(diff));
+    }
+    return;
+  }
+  try {
+    localStorage.setItem(key, JSON.stringify(s));
+  } catch {
+    note("Browser storage unavailable. Changes last for this visit.");
+  }
+}
+const hooks = (v: Pick<Video, "title">, n = 0) =>
+  [
+    v.title + ".",
+    `What happens when you try ${v.title.toLowerCase()}?`,
+    `POV: ${v.title.toLowerCase()}.`,
+    `Most people miss one thing about ${v.title.toLowerCase()}.`,
+    `I tried ${v.title.toLowerCase()}. Here’s what changed.`,
+  ].map((t, i) =>
+    n
+      ? [
+          "Here’s the test. ",
+          "Try this today. ",
+          "Watch closely. ",
+          "Look twice. ",
+          "Start here. ",
+        ][(n + i) % 5] + t
+      : t,
+  );
+const titleOf = (v: Pick<Video, "title">) => v.title || "Untitled video";
+function schedule(v: Video, p: string | undefined): Delivery {
+  return (p ? v.delivery?.[p] : undefined) || {};
+}
+function dayKey(d: Date) {
+  return [
+    d.getFullYear(),
+    String(d.getMonth() + 1).padStart(2, "0"),
+    String(d.getDate()).padStart(2, "0"),
+  ].join("-");
+}
+function days(offset = UI.week) {
+  const d = new Date();
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7) + 7 * offset);
+  return Array.from({ length: 7 }, (_, i) => {
+    const a = new Date(d);
+    a.setDate(a.getDate() + i);
+    return a;
+  });
+}
+function nextTab(v: Video) {
+  return {
+    Planning: v.approach && v.hook ? "Script" : "Plan",
+    Scripted: "Shots",
+    "Ready to film": "Brief",
+    Filmed: "Package",
+    Edited: "Package",
+    "Ready to post": "Package",
+    Scheduled: "Package",
+    Posted: "Brief",
+  }[M.stage(v)];
+}
+function priority(v: Video) {
+  return (
+    [v.filmBy, v.editBy, ...v.platforms.map((p) => schedule(v, p).slot)]
+      .filter(Boolean)
+      .sort()[0] || "9999"
+  );
+}
+function ideaType(c: Idea): IdeaType {
+  return (
+    c.ideaType || (s.analogies.some((a) => a.id === c.id) ? "Analogy" : "Idea")
+  );
+}
+function ideaDescription(c: Idea) {
+  return c.descriptionText ?? [c.angle, c.notes].filter(Boolean).join("\n\n");
+}
+function richDescription(
+  node: import("@tiptap/core").JSONContent | undefined,
+): string {
+  if (!node || typeof node !== "object") return "";
+  if (node.type === "text")
+    return (node.marks || []).reduce(
+      (text, mark) => {
+        const tag = (
+          {
+            bold: "strong",
+            italic: "em",
+            underline: "u",
+            strike: "s",
+            code: "code",
+          } as Record<string, string>
+        )[mark.type];
+        return tag ? "<" + tag + ">" + text + "</" + tag + ">" : text;
+      },
+      esc(node.text || ""),
+    );
+  if (node.type === "hardBreak") return "<br>";
+  const content = (node.content || []).map(richDescription).join("");
+  const tag = (
+    {
+      paragraph: "p",
+      heading: "h3",
+      bulletList: "ul",
+      orderedList: "ol",
+      listItem: "li",
+      blockquote: "blockquote",
+      codeBlock: "pre",
+    } as Record<string, string>
+  )[node.type || ""];
+  return tag ? "<" + tag + ">" + content + "</" + tag + ">" : content;
+}
+function openIdeaEditor(c?: Idea) {
+  editorDraft = c
+    ? {
+        id: c.id,
+        title: c.title,
+        ideaType: ideaType(c),
+        description: c.description,
+        legacyText: c.descriptionText ?? c.angle,
+        notes: c.notes,
+      }
+    : {
+        ideaType:
+          UI.bank === "Analogy"
+            ? "Analogy"
+            : UI.bank === "Series"
+              ? "Series"
+              : "Idea",
+      };
+  render();
+}
+function saveIdea(draft: SavedIdeaDraft) {
+  if (!draft.title?.trim()) throw Error("Enter a title for this idea.");
+  if (!["Idea", "Analogy", "Series"].includes(draft.ideaType))
+    throw Error("Choose an idea type.");
+  let item = draft.id
+    ? [...s.bank, ...s.analogies].find((c) => c.id === draft.id)
+    : null;
+  if (draft.id && (!item || item.archived))
+    throw Error(
+      "This idea is no longer available. Copy your description before closing.",
+    );
+  if (!item) {
+    item = M.idea(draft.title.trim());
+    (draft.ideaType === "Analogy" ? s.analogies : s.bank).unshift(item);
+  }
+  Object.assign(item, {
+    title: draft.title.trim(),
+    ideaType: draft.ideaType,
+    description: draft.description,
+    descriptionText: draft.descriptionText,
+    notes: draft.notes ?? item.notes ?? "",
+    angle: draft.descriptionText,
+  });
+  editorDraft = null;
+  UI.bank = draft.ideaType;
+  UI.filter = "";
+  persist();
+  actionFeedback(draft.id ? "Idea updated." : "Idea added to the idea bank.");
+  render();
+}
+function render() {
+  revision++;
+  subscribers.forEach((fn) => fn());
+}
+function log(v: Video, kind: string, options: string[], target = "") {
+  v.history.push({
+    kind,
+    options: [...options],
+    target,
+    at: new Date().toISOString(),
+  });
+}
+// UI paths are validated against editable string fields before updating a record.
+function assignText<T extends object>(
+  target: T,
+  key: string,
+  value: string,
+  allowed: readonly (keyof T)[],
+) {
+  if (allowed.includes(key as keyof T)) Object.assign(target, { [key]: value });
+}
+function applyField(el: { dataset: { field: string }; value: string }) {
+  const [root, a, b] = el.dataset.field.split("."),
+    v = video(),
+    val = el.value;
+  if (root === "ui") {
+    assignText(UI, a, val, [
+      "filter",
+      "bank",
+      "person",
+      "domain",
+      "platform",
+      "type",
+      "owner",
+      "q",
+      "newTitle",
+      "pack",
+    ]);
+    return;
+  }
+  if (root === "s") {
+    assignText(s, a, val, ["goal", "seed", "steer"]);
+    return;
+  }
+  if (root === "analogy") {
+    const item = s.analogies.find((c) => c.id === a);
+    if (item) assignText(item, b, val, ["angle", "notes"]);
+    return;
+  }
+  if (!v) return;
+  if (root === "v") {
+    assignText(v, a, val, [
+      "title",
+      "angle",
+      "domain",
+      "goal",
+      "hook",
+      "format",
+      "cover",
+      "frame",
+      "shortsTitle",
+      "footage",
+      "cut",
+      "filmBy",
+      "editBy",
+      "notes",
+      "assignee",
+      "analogy",
+      "analogyApplication",
+      "audience",
+      "takeaway",
+      "blocked",
+      "steer",
+    ]);
+    if (a === "cut") v.markEdited = false;
+  }
+  if (root === "caption") v.captions[a] = val;
+  if (root === "delivery") {
+    const d = delivery(v, a);
+    assignText(d, b, val, ["slot", "link", "keywords", "title", "description"]);
+    if (b === "link") d.posted = false;
+  }
+  if (root === "beat") {
+    const beat = v.beats[Number(a)];
+    if (!beat) return;
+    if (b === "seconds")
+      beat.seconds = Math.min(3600, Math.max(1, Number(val) || 1));
+    else
+      assignText(beat, b, val, [
+        "label",
+        "say",
+        "screen",
+        "shot",
+        "source",
+        "audio",
+      ]);
+    if (["say", "screen"].includes(b))
+      beat.accepted = !!(beat.say.trim() && beat.screen.trim());
+  }
+}
+function delivery(v: Video, p: string): Delivery {
+  v.delivery ??= {};
+  return (v.delivery[p] ??= {});
+}
+function draftBeat(v: Video, i: number) {
+  const b = v.beats[i],
+    options =
+      i === 0
+        ? [v.hook || v.title, ...hooks(v).slice(1, 3)]
+        : [
+            `Show one example of ${v.title.toLowerCase()}.`,
+            `Here is the change I made: ${v.title.toLowerCase()}.`,
+            `Try this next time: ${v.title.toLowerCase()}.`,
+          ];
+  b.say = options[b.version++ % options.length];
+  b.screen = b.label + " · " + v.title;
+  b.accepted = false;
+  log(v, "Beat line", options, (b.uid ??= crypto.randomUUID()));
+}
+function restore(v: Video, g: Generation, i: number) {
+  const t = g.options[i];
+  if (g.kind === "Hooks") v.hook = t;
+  else if (g.kind === "Captions") v.captions[g.target] = t;
+  else if (g.kind === "Cover") v.cover = t;
+  else if (g.kind === "Beat line") {
+    const b = v.beats.find((b) => b.uid === g.target);
+    if (b) {
+      b.say = t;
+      b.accepted = false;
+    } else note("This beat was removed.");
+  }
+}
+function auditLine(v: Video | Idea) {
+  const a = v._audit;
+  return a
+    ? "<small>Created by " +
+        esc(a.creator || a.createdBy) +
+        " · Last edited by " +
+        esc(a.editor || a.updatedBy) +
+        "</small>"
+    : "";
+}
+function actions(act: string, id: string) {
+  const v = video()!,
+    idx = Number(id),
+    c = [...s.concepts, ...s.bank, ...s.analogies].find((c) => c.id === id)!;
+  if (
+    ["develop", "pin", "discard", "save", "riff", "editIdea"].includes(act) &&
+    !c
+  ) {
+    note("This idea is no longer available.", "error");
+    return;
+  }
+  if (
+    [
+      "approach",
+      "confirmApproach",
+      "platform",
+      "hook",
+      "rehook",
+      "draftEmpty",
+      "beatDraft",
+      "accept",
+      "acceptAll",
+      "addBeat",
+      "removeBeat",
+      "up",
+      "down",
+      "pickShot",
+      "libraryShot",
+      "captionSet",
+      "useCaption",
+      "coverSet",
+      "useCover",
+      "film",
+      "edit",
+      "post",
+      "shotDone",
+      "subs",
+      "archiveVideo",
+      "restore",
+    ].includes(act) &&
+    !v
+  ) {
+    note("Open a video first.", "error");
+    return;
+  }
+  switch (act) {
+    case "cloud":
+      sharedMessage = "";
+      location.hash = "Account";
+      break;
+    case "team":
+      sharedMessage = "";
+      emailDraft = "";
+      location.hash = "Team";
+      break;
+    case "dismissNotice":
+      noticeState = null;
+      renderNotice();
+      break;
+    case "google":
+      joinWorkspace("google");
+      break;
+    case "password":
+      joinWorkspace(
+        "password",
+        document
+          .querySelector<HTMLInputElement>("#workspace-email")!
+          .value.trim(),
+        document.querySelector<HTMLInputElement>("#workspace-password")!.value,
+      );
+      break;
+    case "emailLink":
+      emailAction(false);
+      break;
+    case "finishLink":
+      joinWorkspace(
+        "link",
+        document
+          .querySelector<HTMLInputElement>("#workspace-email")!
+          .value.trim(),
+      );
+      break;
+    case "invite":
+      emailAction(true);
+      break;
+    case "logout":
+      leaveShared();
+      break;
+    case "retrySync":
+      flushCloud();
+      break;
+    case "capture":
+      openIdeaEditor();
+      break;
+    case "editIdea":
+      openIdeaEditor(c);
+      break;
+    case "startVideo": {
+      const title = UI.newTitle.trim();
+      if (!title) {
+        note("Enter a working title to start your video.", "error");
+        break;
+      }
+      const item = M.video(M.idea(title), s.goal);
+      if (cloud) item.assignee = editingAs();
+      s.videos.unshift(item);
+      UI.newTitle = "";
+      location.hash = openVideo(item);
+      break;
+    }
+    case "develop": {
+      let item = s.videos.find((v) => v.ideaId === id);
+      if (!item) {
+        item = M.video(c, s.goal);
+        if (cloud) {
+          item.assignee = editingAs();
+          item.id = c.id;
+        }
+        if (c.hooks) item.options = [...c.hooks, ...hooks(c)].slice(0, 5);
+        s.videos.unshift(item);
+      }
+      item.archived = false;
+      location.hash = openVideo(item);
+      break;
+    }
+    case "pin":
+      c.pinned = !c.pinned;
+      break;
+    case "discard":
+      s.discarded.push(c.title);
+      s.concepts = s.concepts.filter((x) => x.id !== id);
+      break;
+    case "save":
+      if (!s.bank.some((x) => x.id === id)) s.bank.unshift({ ...c });
+      else s.bank.find((x) => x.id === id)!.archived = false;
+      break;
+    case "generate":
+      M.concepts(s);
+      break;
+    case "samples":
+      UI.sample = !UI.sample;
+      break;
+    case "weight":
+      s.weights[idx] = (s.weights[idx] + 1) % 3;
+      break;
+    case "riff":
+      s.seed = [c.title, c.angle, c.notes].filter(Boolean).join(" · ");
+      location.hash = "New";
+      break;
+    case "archiveIdea":
+      for (const x of [...s.bank, ...s.analogies])
+        if (x.id === id) x.archived = true;
+      break;
+    case "banktab":
+      UI.bank = id;
+      UI.filter = "";
+      break;
+    case "person":
+      UI.person = UI.person === "Team" ? "Me" : "Team";
+      break;
+    case "view":
+      UI.list = !UI.list;
+      break;
+    case "week":
+      UI.week = idx ? UI.week + idx : 0;
+      break;
+    case "linkAnalogy":
+      if (!v) {
+        note("Open a video first.", "error");
+        return;
+      }
+      if (id && (!c || c.archived || ideaType(c) !== "Analogy")) {
+        note("Choose an available analogy from the idea bank.", "error");
+        return;
+      }
+      v.analogyId = id;
+      break;
+    case "approach":
+      if (!M.structures[id]) {
+        note("Choose an available approach.", "error");
+        return;
+      }
+      if (v.approach !== id) {
+        if (v.beats.length) {
+          confirmation = { id };
+          break;
+        }
+        v.approach = id;
+        v.beats = M.beats(id, v.hook);
+      }
+      break;
+    case "confirmApproach":
+      v.approach = id;
+      v.beats = M.beats(id, v.hook);
+      confirmation = null;
+      break;
+    case "platform":
+      v.platforms = v.platforms.includes(id)
+        ? v.platforms.filter((x) => x !== id)
+        : [...v.platforms, id];
+      break;
+    case "hook":
+      v.hook = (v.options || hooks(v))[idx];
+      if (v.beats[0]?.label === "Hook") {
+        v.beats[0].say = v.hook;
+        v.beats[0].accepted = true;
+      }
+      break;
+    case "rehook": {
+      v.generation = (v.generation || 0) + 1;
+      const opts = hooks(v, v.generation).map((t) =>
+        v.steer ? t + " " + v.steer : t,
+      );
+      v.options = v.hook
+        ? [v.hook, ...opts.filter((t) => t !== v.hook).slice(0, 4)]
+        : opts;
+      log(v, "Hooks", v.options);
+      break;
+    }
+    case "draftEmpty":
+      v.beats.forEach((b, i) => {
+        if (!b.say) draftBeat(v, i);
+      });
+      break;
+    case "beatDraft":
+      draftBeat(v, idx);
+      break;
+    case "accept":
+    case "acceptAll":
+      v.beats.forEach((b, i) => {
+        if (
+          (act === "acceptAll" || i === idx) &&
+          b.say.trim() &&
+          b.screen.trim()
+        )
+          b.accepted = true;
+      });
+      break;
+    case "addBeat":
+      v.beats.push({ ...M.beats("Educational")[0], label: "New beat" });
+      break;
+    case "removeBeat":
+      v.beats.splice(idx, 1);
+      break;
+    case "up":
+    case "down": {
+      const j = idx + (act === "up" ? -1 : 1);
+      if (j >= 0 && j < v.beats.length)
+        [v.beats[idx], v.beats[j]] = [v.beats[j], v.beats[idx]];
+      break;
+    }
+    case "pickShot": {
+      const [i, ...name] = id.split("|");
+      v.beats[Number(i)].shot = name.join("|");
+      break;
+    }
+    case "libraryShot": {
+      const t = v.beats[idx].shot.trim();
+      s.shots ??= [];
+      if (!t)
+        note(
+          "Enter a shot description before adding it to the library.",
+          "error",
+        );
+      else if ([...s.shots, ...WorkspaceSeed.shots].includes(t))
+        note("This shot is already in the library.");
+      else s.shots.push(t);
+      break;
+    }
+    case "packTab":
+      UI.pack = id;
+      break;
+    case "captionSet": {
+      const d = delivery(v, id);
+      d.options = [
+        v.hook + " Save this for later.",
+        v.title + " — here’s how.",
+        v.title + " What would you try?",
+      ];
+      log(v, "Captions", d.options, id);
+      break;
+    }
+    case "useCaption": {
+      const [p, i] = id.split("|");
+      v.captions[p] = delivery(v, p).options?.[Number(i)] || "";
+      break;
+    }
+    case "coverSet":
+      v.coverOptions = [
+        v.title,
+        v.hook || v.title,
+        "Try this first",
+        "The quick guide",
+        "One simple change",
+      ];
+      log(v, "Cover", v.coverOptions);
+      break;
+    case "useCover":
+      v.cover = v.coverOptions?.[idx] || "";
+      break;
+    case "film":
+      if (v.markFilmed || M.checks(v).shots) v.markFilmed = !v.markFilmed;
+      else
+        note(
+          "Complete script, shot, audio and source for every beat.",
+          "error",
+        );
+      break;
+    case "edit":
+      if (v.markEdited || (v.markFilmed && v.cut.trim()))
+        v.markEdited = !v.markEdited;
+      else note("Mark filmed and enter a final cut first.", "error");
+      break;
+    case "post": {
+      const d = delivery(v, id);
+      if (d.posted) d.posted = false;
+      else if (
+        d.slot &&
+        /^https?:\/\//i.test(d.link || "") &&
+        Object.values(M.checks(v)).every(Boolean)
+      )
+        d.posted = true;
+      else
+        note(
+          "Complete the package, schedule this platform and enter its published URL.",
+          "error",
+        );
+      break;
+    }
+    case "shotDone":
+      v.beats[idx].filmed = !v.beats[idx].filmed;
+      break;
+    case "subs":
+      v.subtitles = !v.subtitles;
+      break;
+    case "archiveVideo":
+      v.archived = true;
+      location.hash = "Pipeline";
+      break;
+    case "restore": {
+      const [j, i] = id.split("|");
+      restore(v, v.history[Number(j)], Number(i));
+      break;
+    }
+    case "print":
+      note("Print dialog opened. Choose Print or Save as PDF to finish.");
+      window.print();
+      break;
+  }
+}
+const reversibleActions: Record<string, string> = {
+  archiveVideo: "archive",
+  archiveIdea: "archive",
+  removeBeat: "beat removal",
+  discard: "discard",
+  approach: "structure change",
+  confirmApproach: "structure change",
+};
+const actionMessages: Record<string, string> = {
+  capture: "Idea added to the idea bank.",
+  analogy: "Analogy added.",
+  save: "Idea saved to the idea bank.",
+  startVideo: "Video added to Pipeline.",
+  develop: "Video opened in Pipeline.",
+  generate: "Sample ideas are ready.",
+  pin: "Pin updated.",
+  discard: "Suggestion removed.",
+  archiveIdea: "Idea archived.",
+  archiveVideo: "Video archived.",
+  approach: "Script structure updated.",
+  linkAnalogy: "Analogy link updated.",
+  confirmApproach: "Script structure updated.",
+  rehook: "New hook suggestions are ready.",
+  draftEmpty: "Empty beats drafted.",
+  beatDraft: "New beat suggestion is ready.",
+  accept: "Beat marked reviewed.",
+  acceptAll: "Suggested drafts marked reviewed.",
+  addBeat: "Beat added.",
+  removeBeat: "Beat removed.",
+  libraryShot: "Shot added to the library.",
+  captionSet: "Caption suggestions are ready.",
+  coverSet: "Cover suggestions are ready.",
+  useCaption: "Caption applied.",
+  useCover: "Cover text applied.",
+  film: "Filming status updated.",
+  edit: "Editing status updated.",
+  post: "Publishing status updated.",
+  shotDone: "Shot checklist updated.",
+  subs: "Subtitle status updated.",
+  restore: "Suggestion restored.",
+};
+function dispatch(act: string, id = "") {
+  if (connecting) return;
+  if (act === "undo") {
+    const entry = undo.pop();
+    if (!entry) {
+      note("Nothing to undo.");
+      return;
+    }
+    s = WorkspaceSync.hydrate(
+      WorkspaceSync.overlay(WorkspaceSync.records(s), entry.changes),
+    );
+    persist();
+    actionFeedback("Undid " + entry.label + ".");
+    render();
+    return;
+  }
+  const before = structuredClone(WorkspaceSync.records(s));
+  const priorNotice = noticeState;
+  actions(act, id);
+  const after = WorkspaceSync.records(s),
+    changed = WorkspaceSync.diff(before, after).length > 0;
+  if (changed && reversibleActions[act]) {
+    undo.push({
+      changes: structuredClone(WorkspaceSync.diff(after, before)),
+      label: reversibleActions[act],
+    });
+    if (undo.length > 50) undo.shift();
+  }
+  // Auth and navigation actions do not save workspace content or create undo entries.
+  if (changed) persist();
+  if (actionMessages[act] && noticeState === priorNotice) {
+    if (changed) actionFeedback(actionMessages[act], !!reversibleActions[act]);
+    else if (["accept", "acceptAll"].includes(act))
+      note(
+        "No beats changed. Each beat needs spoken text and on-screen text before it can be marked reviewed.",
+        "info",
+      );
+  }
+  render();
+}
+window.addEventListener("hashchange", () => {
+  render();
+  window.scrollTo(0, 0);
+});
+const hooklineStore = {
+  subscribe(fn: () => void) {
+    subscribers.add(fn);
+    return () => subscribers.delete(fn);
+  },
+  getSnapshot: () => revision,
+  read: () => ({
+    s,
+    UI,
+    cloud,
+    connecting,
+    pending: pending.length,
+    failed,
+    noticeState,
+    editorDraft,
+    confirmation,
+    emailDraft,
+    emailBusy,
+    accountBusy,
+    sharedMessage,
+    sharedKind,
+    sharedScope,
+    route: routes(),
+  }),
+  dispatch,
+  saveIdea,
+  closeEditor() {
+    editorDraft = null;
+    render();
+  },
+  cancelConfirmation() {
+    confirmation = null;
+    render();
+  },
+  setField(path: string, value: string) {
+    applyField({ dataset: { field: path }, value });
+    persist();
+    render();
+  },
+  setEmail(value: string) {
+    emailDraft = value;
+  },
+  dismissNotice() {
+    noticeState = null;
+  },
+  scheduleVideo(id: string, platform: string, slot: string) {
+    const v = s.videos.find((v) => v.id === id);
+    if (v && v.platforms.includes(platform)) {
+      delivery(v, platform).slot = slot;
+      persist();
+      actionFeedback("Schedule updated.");
+      render();
+    }
+  },
+  helpers: {
+    ideaType,
+    ideaDescription,
+    richDescription,
+    hooks,
+    titleOf,
+    schedule,
+    dayKey,
+    days,
+    nextTab,
+    priority,
+    openVideo,
+    editingAs,
+  },
+  model: M,
+  config: WorkspaceSeed,
+};
+window.HooklineStore = hooklineStore;
+persist();
+render();
+
+if (location.search?.includes("mode=signIn")) {
+  location.hash = "Account";
+  render();
+} else if (memoryGet(modeKey) === "shared" && location.protocol !== "file:")
+  joinWorkspace();
+window.addEventListener("online", () => {
+  if (cloud && pending.length) flushCloud();
+});
