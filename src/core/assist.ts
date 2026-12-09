@@ -213,7 +213,8 @@ const HooklineAssist = (() => {
     }
     return picks.map(({ approach, purpose: p, style }, i) => {
       const a = approachOf(approach)!;
-      const hook = writeHook(style, topic);
+      const hooks = conceptHooks(approach, style, topic);
+      const hook = hooks[0].text;
       const ctx = { topic, audience, takeaway, goal, hook };
       return {
         approach,
@@ -226,9 +227,19 @@ const HooklineAssist = (() => {
         why: a.bestFor + (i === 0 ? ` A good fit for a ${goal} goal.` : ""),
         beats: a.beats,
         outline: a.beats.map((label) => ({ label, line: beatLine(label, ctx) })),
+        format: formatsFor(approach)[0],
+        hooks,
+        pick: 0,
         recommended: i === 0,
       };
     });
+  }
+  // Three hook concepts in three different styles: the chosen one, then the
+  // approach's other styles, then whatever the creator tends to like.
+  function conceptHooks(approach: string, style: string, topic: string, n = 3) {
+    const styles = [style, ...(approachOf(approach)?.hookStyles || []), ...Object.keys(L.hookStyles).sort((a, b) => liking("hookStyle", b) - liking("hookStyle", a))]
+      .filter((x, i, all) => all.indexOf(x) === i && L.hookStyles[x]);
+    return styles.slice(0, n).map((s) => ({ style: s, text: writeHook(s, topic) }));
   }
   const tension =
     /\?|\b(not|stop|don't|never|nobody|most people|why|wrong|mistake|secret|actually|instead|but|opinion|truth|wish|hard way|result|ever|moment)\b|\d/i;
@@ -794,6 +805,7 @@ const HooklineAssist = (() => {
     planShots,
     shotNotes,
     formatsFor,
+    conceptHooks,
     consultLocal,
     beatLine,
     tensionHook,

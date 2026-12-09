@@ -7,7 +7,7 @@ summary: What to run before finishing a change, and how the tests are built.
 
 | Check | Command | When |
 | --- | --- | --- |
-| Types, build, all tests | `npm run check` | Every change (39 tests as of Dec 9, 2026) |
+| Types, build, all tests | `npm run check` | Every change (40 tests as of Dec 9, 2026) |
 | One test file | `node --import tsx --test tests/ui.test.jsx` | While fixing |
 | Firestore rules | `npm run test:firestore` | Rules or membership changes |
 | Browser check | `npm run dev`, then Playwright or a browser at desktop and 390px | Any UI change |

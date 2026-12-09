@@ -18,7 +18,7 @@ const model = defineString("ANTHROPIC_MODEL", { default: "claude-opus-5-5" });
 const effort = defineString("ANTHROPIC_EFFORT", { default: "medium" });
 // Output ceilings per request kind (thinking counts toward these).
 const MAX_TOKENS: Record<string, number> = {
-  directions: 6000,
+  directions: 7000,
   planShots: 5000,
   askReview: 4000,
   draftScript: 4000,
@@ -53,9 +53,10 @@ const schemas: Record<string, Record<string, unknown>> = {
         approach: str,
         hookStyle: str,
         filmingStyle: str,
+        format: str,
         title: str,
         angle: str,
-        hook: str,
+        hooks: { type: "array", items: obj({ style: str, text: str }) },
         why: str,
         outline: { type: "array", items: obj({ label: str, line: str }) },
       }),

@@ -305,7 +305,7 @@ export function NewVideo({ state }: PageProps) {
             <div className="row sm:justify-end">
               {UI.sample && (
                 <Action act="directions" variant="default" icon={Sparkles} disabled={!!UI.busy}>
-                  <Busy act="directions">Show me ways to make it</Busy>
+                  <Busy act="directions">{UI.directions.length ? "Give me 3 new concepts" : "Give me 3 concepts"}</Busy>
                 </Action>
               )}
               <LinkButton to="Ideas">Pick from my ideas</LinkButton>
@@ -317,75 +317,96 @@ export function NewVideo({ state }: PageProps) {
         </Section>
         {UI.directions.length > 0 && (
           <>
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <h2 className="text-lg font-semibold">
-                {UI.directions.length} ways to make this
-              </h2>
+            <div className="flex flex-wrap items-baseline justify-between gap-2 pt-2">
+              <h2 className="text-lg font-semibold">3 concepts to choose from</h2>
               <p className="text-xs text-muted-foreground">
-                {UI.directionSource === "Claude"
-                  ? "Suggested by Claude"
-                  : "Built-in suggestions"}{" "}
-                · each sets the kind, approach, hook, filming style and a beat plan
+                {UI.directionSource === "Claude" ? "Written by Claude" : "Built-in suggestions"} · pick a hook, then start
               </p>
             </div>
-            <div className="cards">
-              {UI.directions.map((d, i) => (
-                <Section
-                  key={d.approach + i}
-                  className={d.recommended ? "border-primary border-2" : ""}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="flex flex-wrap gap-1">
-                      {d.purpose && <Tag>{d.purpose}</Tag>}
-                      <Tag>{d.approach}</Tag>
-                    </span>
-                    {d.recommended && (
-                      <span className="text-xs font-semibold text-primary">Recommended</span>
-                    )}
+            {UI.directions.map((d, i) => {
+              const L = store().library;
+              const hooks = d.hooks?.length ? d.hooks : [{ style: d.hookStyle || "", text: d.hook }];
+              const pick = d.pick || 0;
+              const unit = L.formats[d.format || ""]?.unit || "beat";
+              return (
+                <Section key={d.approach + i} className={d.recommended ? "border-primary border-2" : ""}>
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="space-y-1 min-w-0">
+                      <p className="text-xs font-semibold text-primary">
+                        Concept {i + 1}
+                        {d.recommended ? " · Recommended" : ""}
+                      </p>
+                      <h3 className="text-lg font-semibold leading-snug">{d.title}</h3>
+                      {d.angle && <p className="leading-snug">{d.angle}</p>}
+                    </div>
                   </div>
-                  <div className="space-y-1">
-                    <p className="text-base font-semibold leading-snug">“{d.hook}”</p>
-                    {d.angle && <p className="leading-snug">{d.angle}</p>}
-                    <p className="muted leading-snug">{d.why}</p>
-                  </div>
-                  <p className="text-xs text-muted-foreground">
-                    {[d.hookStyle && "Hook: " + d.hookStyle, d.filmingStyle && "Film: " + d.filmingStyle].filter(Boolean).join(" · ")}
-                  </p>
-                  {d.outline && d.outline.length > 0 ? (
-                    <details>
-                      <summary className="text-xs text-muted-foreground cursor-pointer">
-                        Beat plan · {d.beats.join(" → ")}
-                      </summary>
-                      <ol className="mt-2 space-y-1 text-sm">
-                        {d.outline.map((o, n) => (
+                  <dl className="grid grid-cols-2 sm:grid-cols-4 gap-x-4 gap-y-1 text-sm">
+                    {[
+                      ["Format", d.format || "Short video"],
+                      ["Kind", d.purpose || ""],
+                      ["Structure", d.approach],
+                      ["Filming", L.formats[d.format || ""]?.needsShots === false ? "Not needed" : d.filmingStyle || ""],
+                    ].map(([k, val]) => (
+                      <div key={k}>
+                        <dt className="text-xs text-muted-foreground">{k}</dt>
+                        <dd className="font-medium">{val || "—"}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                  <div className="grid gap-5 lg:grid-cols-2">
+                    <div className="space-y-2">
+                      <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">3 ways to open</h4>
+                      <div className="flex flex-col gap-1.5" role="radiogroup" aria-label={"Hooks for concept " + (i + 1)}>
+                        {hooks.map((x, j) => (
+                          <button
+                            key={j}
+                            type="button"
+                            role="radio"
+                            aria-checked={pick === j}
+                            onClick={() => store().dispatch("conceptHook", i + "|" + j)}
+                            className={
+                              "text-left rounded-lg border p-2.5 transition-colors " +
+                              (pick === j ? "border-primary bg-primary/5" : "hover:border-primary/40")
+                            }
+                          >
+                            {x.style && <span className="block text-xs font-medium text-primary">{x.style}</span>}
+                            <span className="block leading-snug">“{x.text}”</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="space-y-2">
+                      <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        The {unit === "slide" ? "slides" : unit === "paragraph" ? "post" : unit === "section" ? "sections" : "script"}, {d.approach.toLowerCase()} structure
+                      </h4>
+                      <ol className="space-y-1.5 text-sm">
+                        {(d.outline?.length ? d.outline : d.beats.map((label) => ({ label, line: "" }))).map((o, n) => (
                           <li key={n} className="leading-snug">
-                            <span className="font-medium">{o.label}:</span>{" "}
-                            <span className="text-muted-foreground">{o.line}</span>
+                            <span className="font-medium">
+                              {n + 1}. {o.label}
+                            </span>
+                            <span className="text-muted-foreground block">
+                              {n === 0 ? hooks[pick]?.text : o.line || "You'll write this in Make."}
+                            </span>
                           </li>
                         ))}
                       </ol>
-                    </details>
-                  ) : (
-                    <p className="text-xs text-muted-foreground">{d.beats.join(" → ")}</p>
-                  )}
+                    </div>
+                  </div>
+                  {d.why && <p className="muted leading-snug">Why this works: {d.why}</p>}
                   <div className="row">
-                    <Action
-                      act="useDirection"
-                      id={i}
-                      variant={d.recommended ? "default" : "outline"}
-                    >
-                      Use this
+                    <Action act="useDirection" id={i} variant={d.recommended ? "default" : "outline"} icon={ArrowRight}>
+                      Start with this concept
                     </Action>
                     <Action act="passDirection" id={i} variant="ghost">
                       Not for me
                     </Action>
                   </div>
                 </Section>
-              ))}
-            </div>
+              );
+            })}
             <p className="text-sm text-muted-foreground">
-              Not quite right? Add more detail above and ask again, or start blank
-              and choose everything yourself.
+              Not quite right? Add more detail above and ask again, or start blank and choose everything yourself.
             </p>
           </>
         )}

@@ -40,6 +40,9 @@ declare global {
     filmingStyle?: string;
     angle?: string;
     outline?: { label: string; line: string }[];
+    format?: string;
+    hooks?: { style: string; text: string }[]; // 3 hook concepts; hook = hooks[pick]
+    pick?: number;
   }
   // What Hookline has learned about the creator's taste. Counters only, bounded in size,
   // so the summary sent to Claude stays a few hundred characters.

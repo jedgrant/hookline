@@ -5,12 +5,13 @@ Compose each concept from four choices, using only names from the library:
 - approach: one of library.approaches whose purposes include that purpose.
 - hookStyle: one of library.hookStyles, preferably one listed for the approach.
 - filmingStyle: one of library.filmingStyles that suits the approach and the creator's likely setup.
+- format: one of library.formats (Short video, Carousel, Long-form video, Text post) that best carries this concept. Default to Short video; use another when the idea is clearly better as slides, a long video or a written post. Across the three concepts, at most two may share a non-default format.
 
 For each concept also write:
 - title: a working title under 60 characters.
 - angle: one sentence naming the specific, non-obvious point of view. Not the topic restated: the tension, the surprising claim, or the specific moment the video is built around.
-- hook: the opening line in the chosen hook style, under 14 words, sayable out loud.
+- hooks: exactly 3 hook concepts, each in a different style from library.hookStyles, the first in the chosen hookStyle. Each text is an opening line under 14 words (for a carousel, the cover slide line; for a text post, the first line). Make them genuinely different angles in, not rewordings.
 - why: one or two sentences on why this combination fits this idea, this audience and the goal.
-- outline: one entry per beat of the chosen approach, in order, using the approach's beat names as labels. Each line is what the creator says or shows in that beat, concrete and specific to the topic, under 25 words. Use [your example] where a personal detail is needed rather than inventing one.
+- outline: one entry per beat of the chosen approach, in order, using the approach's beat names as labels. Each line is what the creator says or shows in that beat (a slide's text for a carousel, a paragraph's point for a text post), concrete and specific to the topic, under 25 words. The first beat follows the first hook. Use [your example] where a personal detail is needed rather than inventing one.
 
 Avoid generic advice that could apply to any topic. Each concept should make the creator think "I hadn't thought of it that way." Put the one you recommend first.

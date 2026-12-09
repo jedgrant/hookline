@@ -12,7 +12,7 @@ Sidebar: **New video** button, **Search** (⌘K / Ctrl+K), then **Home**, **Idea
 | Screen | Purpose | Code |
 | --- | --- | --- |
 | Home | One suggested pick ("Make this video", "Show another", "Something else"), Keep going (each video's next step + progress), This week, From your ideas + quick capture | `Home` in `src/pages.tsx` |
-| New video | Type what it's about, optionally pick a kind (Teach, Opinion, Story, Show), choose a goal, "Show me ways to make it" → 3 directions → "Use this", or "Start blank" | `NewVideo` in `src/pages.tsx` |
+| New video | Type what it's about, optionally pick a kind (Teach, Opinion, Story, Show), choose a goal, "Give me 3 concepts" → 3 filled-in concepts (format, kind, structure, filming, 3 hooks to pick from, every beat written) → "Start with this concept", or "Start blank". No consultant panel on this page. | `NewVideo` in `src/pages.tsx` |
 | Ideas | Quick capture, filters (Ready to make, Needs an angle, type), readiness badge, "Suggest angles", one main action per card | `Bank` in `src/pages.tsx` |
 | Videos | Board (Plan / Make / Post / Posted), Calendar (drag to schedule), List; filters in a disclosure | `Videos`, `CalendarView` in `src/pages.tsx` |
 | Video workspace | Three steps; opens on the step `nextStep()` points to | `src/video.tsx` |

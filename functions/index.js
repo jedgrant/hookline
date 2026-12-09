@@ -45,7 +45,7 @@ const ALLOWED_EFFORTS = ["low", "medium"];
 const model = (0, import_params.defineString)("ANTHROPIC_MODEL", { default: "claude-opus-5-5" });
 const effort = (0, import_params.defineString)("ANTHROPIC_EFFORT", { default: "medium" });
 const MAX_TOKENS = {
-  directions: 6e3,
+  directions: 7e3,
   planShots: 5e3,
   askReview: 4e3,
   draftScript: 4e3,
@@ -79,9 +79,10 @@ const schemas = {
         approach: str,
         hookStyle: str,
         filmingStyle: str,
+        format: str,
         title: str,
         angle: str,
-        hook: str,
+        hooks: { type: "array", items: obj({ style: str, text: str }) },
         why: str,
         outline: { type: "array", items: obj({ label: str, line: str }) }
       })

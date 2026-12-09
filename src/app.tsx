@@ -53,6 +53,8 @@ export function App() {
   const state = api.read(),
     route = state.route[0] || "Home",
     Page = pages[route] || Home;
+  // New video is its own AI flow (3 concepts), so the consultant stays out of the way there.
+  const consult = route !== "New" && !state.connecting;
   useEffect(() => setMenuOpen(false), [route]);
   useEffect(() => {
     const v = state.s.videos.find((v) => v.id === state.route[1]);
@@ -128,7 +130,7 @@ export function App() {
       <div
         className={
           "min-h-screen md:grid md:grid-cols-[224px_minmax(0,1fr)] " +
-          (state.UI.consultOpen ? "xl:grid-cols-[224px_minmax(0,1fr)_360px]" : "xl:grid-cols-[224px_minmax(0,1fr)_auto]")
+          (!consult ? "" : state.UI.consultOpen ? "xl:grid-cols-[224px_minmax(0,1fr)_360px]" : "xl:grid-cols-[224px_minmax(0,1fr)_auto]")
         }
       >
         <aside className="border-b md:border-b-0 md:border-r bg-card md:sticky md:top-0 md:h-screen p-4 flex flex-col gap-6">
@@ -292,7 +294,7 @@ export function App() {
             </ErrorBoundary>
           )}
         </main>
-        {!state.connecting && (
+        {consult && (
           <ErrorBoundary area="consultant" key={"consult-" + state.route.slice(0, 2).join("/")}>
             <Consultant state={state} />
           </ErrorBoundary>

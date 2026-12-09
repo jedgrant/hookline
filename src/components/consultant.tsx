@@ -8,6 +8,20 @@ import { CheckList, store } from "./shared";
 // Reasons offered after a discard. The answer is optional and kept short,
 // because the last few travel with every Claude request (docs/ai.md).
 const reasons = ["Not my style", "Wrong for this audience", "Done it before", "Too generic"];
+// Say what a tap will do, so "use" is never ambiguous.
+const kindLabel: Record<string, [string, string]> = {
+  approach: ["Structure", "Switch to this"],
+  format: ["Format", "Switch format"],
+  hookStyle: ["Hook style", "Use this style"],
+  hook: ["Hook", "Use this hook"],
+  filming: ["Filming", "Use this"],
+  purpose: ["Kind", "Use this"],
+  field: ["Wording", "Put it in"],
+  act: ["Do it for me", "Do it"],
+  open: ["Next step", "Open video"],
+  develop: ["Idea", "Start video"],
+  idea: ["New idea", "Save idea"],
+};
 const readyNames: Record<string, string> = {
   script: "Script",
   shots: "Shots planned",
@@ -30,13 +44,14 @@ function Rec({ msgId, rec }: { msgId: string; rec: ConsultRec }) {
         (rec.status === "accepted" ? "border-[var(--good)]/40" : rec.status === "discarded" && !asking ? "opacity-70" : "")
       }
     >
+      <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{kindLabel[rec.kind]?.[0] || "Suggestion"}</p>
       <p className="font-medium leading-snug">{rec.label}</p>
       {rec.why && rec.status === "open" && <p className="text-xs text-muted-foreground leading-snug">{rec.why}</p>}
       {rec.status === "open" && (
         <div className="flex gap-1.5">
           <Button size="sm" onClick={() => store().dispatch("consultAccept", id)}>
             <Check />
-            Use this
+            {kindLabel[rec.kind]?.[1] || "Apply"}
           </Button>
           <Button size="sm" variant="ghost" onClick={() => store().dispatch("consultDiscard", id)}>
             <X />

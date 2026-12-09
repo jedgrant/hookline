@@ -14,7 +14,7 @@ Every Claude action maps to a built-in action (`claudeActions` in `src/core/cont
 
 | Kind | Built-in fallback | Used for |
 | --- | --- | --- |
-| `directions` | `directionsLocal` | 3 composed concepts (purpose, approach, hook style, filming style, angle, beat plan) |
+| `directions` | `directionsLocal` | 3 complete concepts: format, purpose, approach, filming style, angle, 3 hooks in different styles, a line for every beat |
 | `suggestHooks` | `rehook` | New hook options |
 | `draftScript` | `draftScriptLocal` | Draft empty beats |
 | `draftCaption` | `draftCaptionLocal` | Caption from the script |

@@ -365,7 +365,7 @@ test("Consultant suggests for the page, applies a pick, and remembers why one wa
   window.HooklineStore.dispatch("consultOpen");
   const live = a.run("window.HooklineStore.helpers.liveConsult()");
   assert.ok(live.recs.length >= 2 && live.recs.every((r) => r.kind === "approach"));
-  assert.match(a.render(), />Use this</);
+  assert.match(a.render(), />Switch to this</);
   const passed = live.recs[1].value;
   window.HooklineStore.dispatch("consultDiscard", "live|r1");
   const mid = a.run("t.consult[0].id");
@@ -401,4 +401,29 @@ test("Consultant only applies whitelisted changes", () => {
   assert.equal(a.run("s.goal"), goal);
   assert.equal(a.run("!!s.videos[0].archived"), false);
   assert.equal(a.run("s.videos[0].takeaway"), "Write one page");
+});
+test("New video gives 3 filled-in concepts, each with 3 hooks, and starts from the picked hook", () => {
+  const a = setup();
+  a.ctx.location.hash = "#New";
+  window.HooklineStore.setField("ui.about", "Outlining a novel is like a training plan");
+  window.HooklineStore.dispatch("directions");
+  const ds = a.run("UI.directions");
+  assert.equal(ds.length, 3);
+  for (const d of ds) {
+    assert.equal(d.hooks.length, 3);
+    assert.equal(new Set(d.hooks.map((h) => h.style)).size, 3);
+    assert.ok(a.run("HooklineLibrary.formats")[d.format]);
+    assert.equal(d.outline.length, d.beats.length);
+  }
+  const html = a.render();
+  assert.match(html, /3 ways to open/);
+  assert.match(html, />Start with this concept</);
+  assert.doesNotMatch(html, /aria-label="Consultant"|Open consultant/);
+  window.HooklineStore.dispatch("conceptHook", "0|2");
+  const chosen = ds[0].hooks[2];
+  window.HooklineStore.dispatch("useDirection", "0");
+  assert.equal(a.run("s.videos[0].hook"), chosen.text);
+  assert.equal(a.run("s.videos[0].hookStyle"), chosen.style);
+  assert.equal(a.run("s.videos[0].contentFormat"), ds[0].format);
+  assert.equal(a.run("s.videos[0].options.length"), 3);
 });

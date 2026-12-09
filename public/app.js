@@ -580,6 +580,17 @@ function taste(kind, name, chosen = true) {
   s.prefs ??= A.emptyPrefs();
   A.learn(s.prefs, kind, name, chosen);
 }
+function setFormat(v, id) {
+  const L = HooklineLibrary;
+  const next = L.formats[id];
+  if (!next) return false;
+  const prev = L.formatOf(v);
+  const same = (a, b) => a.length === b.length && a.every((x) => b.includes(x));
+  if (!v.platforms.length || same(v.platforms, prev.platforms)) v.platforms = [...next.platforms];
+  if (next.aspect && (!v.format || v.format === prev.aspect)) v.format = next.aspect;
+  v.contentFormat = id;
+  return true;
+}
 function approachDefaults(v) {
   const a = WorkspaceSeed.approaches[v.approach];
   if (!a) return;
@@ -975,7 +986,10 @@ function actions(act, id) {
         taste("approach", o.approach, chosen);
         taste("purpose", o.purpose, chosen);
         taste("hookStyle", o.hookStyle, chosen);
-        if (chosen) taste("filming", o.filmingStyle);
+        if (chosen) {
+          taste("filming", o.filmingStyle);
+          taste("format", o.format);
+        }
       });
       const item = M.video(M.idea(d.title), s.goal);
       item.angle = UI.about.trim();
@@ -984,7 +998,12 @@ function actions(act, id) {
       item.purpose = d.purpose || "";
       item.hookStyle = d.hookStyle || "";
       item.filmingStyle = d.filmingStyle || "";
+      if (d.format) setFormat(item, d.format);
       item.beats = M.beats(d.approach, d.hook);
+      if (d.hooks?.length) {
+        item.options = d.hooks.map((x) => x.text);
+        item.optionStyles = d.hooks.map((x) => x.style);
+      }
       d.outline?.forEach((o, i) => {
         const b = item.beats[i];
         if (b && i > 0 && o.line) {
@@ -1168,16 +1187,17 @@ function actions(act, id) {
       }
       v.analogyId = id;
       break;
-    case "contentFormat": {
-      const L = HooklineLibrary;
-      const next = L.formats[id];
-      if (!next) break;
-      const prev = L.formatOf(v);
-      const same = (a, b) => a.length === b.length && a.every((x) => b.includes(x));
-      if (!v.platforms.length || same(v.platforms, prev.platforms)) v.platforms = [...next.platforms];
-      if (next.aspect && (!v.format || v.format === prev.aspect)) v.format = next.aspect;
-      v.contentFormat = id;
-      taste("format", id);
+    case "contentFormat":
+      if (setFormat(v, id)) taste("format", id);
+      break;
+    case "conceptHook": {
+      const [i, j] = id.split("|").map(Number);
+      const d = UI.directions[i];
+      if (d?.hooks?.[j]) {
+        d.pick = j;
+        d.hook = d.hooks[j].text;
+        d.hookStyle = d.hooks[j].style;
+      }
       break;
     }
     case "consultOpen":
@@ -1544,7 +1564,7 @@ async function claudeAction(act, id) {
     about: UI.about,
     goal: s.goal,
     purpose: UI.purpose,
-    library: libraryBrief(),
+    library: { ...libraryBrief(), formats: Object.fromEntries(Object.entries(HooklineLibrary.formats).map(([k, f]) => [k, f.description])) },
     voice: WorkspaceSeed.voice,
     prefs: A.prefsSummary()
   } : act === "planShots" ? {
@@ -1576,11 +1596,19 @@ async function claudeAction(act, id) {
     const target = act === "directions" ? null : video();
     if (act === "directions" && Array.isArray(out.directions) && out.directions.length) {
       const L = HooklineLibrary;
-      UI.directions = out.directions.filter((d) => WorkspaceSeed.approaches[d.approach] && d.hook && d.title).slice(0, 3).map((d, i) => {
+      UI.directions = out.directions.filter((d) => WorkspaceSeed.approaches[d.approach] && (d.hook || d.hooks?.length) && d.title).slice(0, 3).map((d, i) => {
         const beats = WorkspaceSeed.approaches[d.approach].beats;
         const lines = Array.isArray(d.outline) ? d.outline : [];
+        const given = (Array.isArray(d.hooks) ? d.hooks : []).filter((x) => x && typeof x.text === "string" && x.text.trim()).map((x) => ({ style: L.hookStyles[x.style] ? x.style : "", text: x.text.trim() }));
+        const hooks2 = [...given.length ? given : [{ style: d.hookStyle || "", text: d.hook }]];
+        for (const extra of A.conceptHooks(d.approach, d.hookStyle || "", d.title, 5))
+          if (hooks2.length < 3 && !hooks2.some((x) => x.text === extra.text)) hooks2.push(extra);
         return {
           ...d,
+          format: L.formats[d.format || ""] ? d.format : A.formatsFor(d.approach)[0],
+          hooks: hooks2.slice(0, 3),
+          hook: hooks2[0].text,
+          pick: 0,
           purpose: L.purposes[d.purpose || ""] ? d.purpose : WorkspaceSeed.approaches[d.approach].purposes[0],
           hookStyle: L.hookStyles[d.hookStyle || ""] ? d.hookStyle : WorkspaceSeed.approaches[d.approach].hookStyles[0],
           filmingStyle: L.filmingStyles[d.filmingStyle || ""] ? d.filmingStyle : WorkspaceSeed.approaches[d.approach].filming[0],
