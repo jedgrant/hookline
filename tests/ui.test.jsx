@@ -228,3 +228,13 @@ test("Relatable moment approach has its four-part outline and a hook with tensio
   assert.equal(r[0].approach, "Relatable moment");
   assert.match(r[0].hook, /\?/);
 });
+
+test("Drop in approach has three beats and is recommended for saves", () => {
+  const { run } = setup();
+  assert.equal(run('WorkspaceSeed.approaches["Drop in"].beats.join("|")'), "Hook|Direction|Solution");
+  const r = run('JSON.stringify(HooklineAssist.directions("cutting a chapter you love", "Saves").map(d => [d.approach, d.hook]))');
+  const list = JSON.parse(r);
+  assert.ok(list.some(([a]) => a === "Drop in"));
+  const hook = list.find(([a]) => a === "Drop in")[1];
+  assert.match(hook, /why/);
+});

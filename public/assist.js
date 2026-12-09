@@ -4,9 +4,9 @@ const HooklineAssist = (() => {
   const config = typeof WorkspaceSeed !== "undefined" ? WorkspaceSeed : require("./workspace.js");
   const goals = ["Saves", "Shares", "Comments", "Follows"];
   const goalFit = {
-    Saves: ["Checklist", "Educational", "Hot take", "Problem \u2192 solution"],
+    Saves: ["Checklist", "Drop in", "Educational", "Hot take", "Problem \u2192 solution"],
     Shares: ["Relatable moment", "Hot take", "Myth busting", "Story", "Before \u2192 after"],
-    Comments: ["Comparison", "Hot take", "Myth busting", "Experiment"],
+    Comments: ["Comparison", "Hot take", "Drop in", "Myth busting", "Experiment"],
     Follows: ["Story", "Relatable moment", "Behind the scenes", "Experiment", "Educational"]
   };
   const ctaWords = {
@@ -44,6 +44,7 @@ const HooklineAssist = (() => {
     Comparison: (t) => `Two ways to see it: ${lower(t)}. Which are you?`,
     "Behind the scenes": (t) => `Behind the scenes: ${lower(t)}.`,
     Experiment: (t) => `I tested it for a week: ${lower(t)}.`,
+    "Drop in": (t) => `Okay, so ${lower(t)}. Here's why.`,
     "Relatable moment": (t) => `You know that moment? ${t.charAt(0).toUpperCase() + t.slice(1)}.`
   };
   function fitFor(goal) {

@@ -12,9 +12,9 @@ const HooklineAssist = (() => {
   // Approaches that tend to serve each goal, best first. Editorial guidance,
   // not a measured ranking.
   const goalFit: Record<string, string[]> = {
-    Saves: ["Checklist", "Educational", "Hot take", "Problem → solution"],
+    Saves: ["Checklist", "Drop in", "Educational", "Hot take", "Problem → solution"],
     Shares: ["Relatable moment", "Hot take", "Myth busting", "Story", "Before → after"],
-    Comments: ["Comparison", "Hot take", "Myth busting", "Experiment"],
+    Comments: ["Comparison", "Hot take", "Drop in", "Myth busting", "Experiment"],
     Follows: ["Story", "Relatable moment", "Behind the scenes", "Experiment", "Educational"],
   };
   const ctaWords: Record<string, RegExp> = {
@@ -59,6 +59,7 @@ const HooklineAssist = (() => {
     Comparison: (t) => `Two ways to see it: ${lower(t)}. Which are you?`,
     "Behind the scenes": (t) => `Behind the scenes: ${lower(t)}.`,
     Experiment: (t) => `I tested it for a week: ${lower(t)}.`,
+    "Drop in": (t) => `Okay, so ${lower(t)}. Here's why.`,
     "Relatable moment": (t) => `You know that moment? ${t.charAt(0).toUpperCase() + t.slice(1)}.`,
   };
   function fitFor(goal: string) {

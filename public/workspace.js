@@ -81,6 +81,12 @@ const WorkspaceSeed = (() => {
       bestFor: "Use when the topic feels ordinary. A familiar moment makes it land; you don't need a more interesting topic.",
       example: "That moment you reread yesterday's pages and cringe. It means your taste grew. Here's how to use it.",
       beats: ["Hook", "Why it matters", "What changed", "Takeaway"]
+    },
+    "Drop in": {
+      description: "Start mid-action or mid-thought with no preamble, say where it's going, then solve it.",
+      bestFor: "Use for talking-head videos where a slow intro would lose people. Three moves: drop in, give direction, solve it.",
+      example: "\u2014so I deleted the whole chapter. Here's how I knew it had to go, and the one question that told me.",
+      beats: ["Hook", "Direction", "Solution"]
     }
   };
   const structures = Object.fromEntries(
