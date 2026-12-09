@@ -75,6 +75,12 @@ const WorkspaceSeed = (() => {
       bestFor: "Use when you can show a test and acknowledge its limitations.",
       example: "I planned every scene with one question for a week. Here is what changed.",
       beats: ["Hook", "Question", "Method", "Result", "Lesson"]
+    },
+    "Relatable moment": {
+      description: "Open on a moment viewers recognize, say why it matters, show what changed, and leave them something useful.",
+      bestFor: "Use when the topic feels ordinary. A familiar moment makes it land; you don't need a more interesting topic.",
+      example: "That moment you reread yesterday's pages and cringe. It means your taste grew. Here's how to use it.",
+      beats: ["Hook", "Why it matters", "What changed", "Takeaway"]
     }
   };
   const structures = Object.fromEntries(

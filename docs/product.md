@@ -10,7 +10,7 @@ Hookline helps a creator decide **what short-form video to make** and **how to m
 ## Principles
 
 1. **Decide fast.** Home answers "what should I work on now?" with one pick and each video's next step.
-2. **Simple by default, deep on demand.** One main action per screen. Details, all 10 approaches, platform settings and history sit behind disclosures.
+2. **Simple by default, deep on demand.** One main action per screen. Details, all approaches, platform settings and history sit behind disclosures.
 3. **AI is a coach, not a gate.** Built-in suggestions and checks are always available. Claude adds better ideas and feedback when signed in and turned on. A person can do everything by hand.
 4. **Compact business app.** Optimized for scanning, not airy marketing layouts.
 

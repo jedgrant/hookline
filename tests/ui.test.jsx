@@ -217,3 +217,14 @@ test("Without Claude, suggestions use the built-in rules and can be turned off",
   assert.doesNotMatch(a.render(), /Show me ways to make it/);
   assert.match(a.render(), /Start blank/);
 });
+
+test("Relatable moment approach has its four-part outline and a hook with tension", () => {
+  const { run } = setup();
+  assert.equal(
+    run('WorkspaceSeed.approaches["Relatable moment"].beats.join("|")'),
+    "Hook|Why it matters|What changed|Takeaway",
+  );
+  const r = run('HooklineAssist.directions("rereading yesterday\'s pages and cringing", "Shares")');
+  assert.equal(r[0].approach, "Relatable moment");
+  assert.match(r[0].hook, /\?/);
+});

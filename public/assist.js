@@ -5,9 +5,9 @@ const HooklineAssist = (() => {
   const goals = ["Saves", "Shares", "Comments", "Follows"];
   const goalFit = {
     Saves: ["Checklist", "Educational", "Hot take", "Problem \u2192 solution"],
-    Shares: ["Hot take", "Myth busting", "Story", "Before \u2192 after"],
+    Shares: ["Relatable moment", "Hot take", "Myth busting", "Story", "Before \u2192 after"],
     Comments: ["Comparison", "Hot take", "Myth busting", "Experiment"],
-    Follows: ["Story", "Behind the scenes", "Experiment", "Educational"]
+    Follows: ["Story", "Relatable moment", "Behind the scenes", "Experiment", "Educational"]
   };
   const ctaWords = {
     Saves: /\bsave\b/i,
@@ -43,7 +43,8 @@ const HooklineAssist = (() => {
     Checklist: (t) => `Save this checklist: ${lower(t)}.`,
     Comparison: (t) => `Two ways to see it: ${lower(t)}. Which are you?`,
     "Behind the scenes": (t) => `Behind the scenes: ${lower(t)}.`,
-    Experiment: (t) => `I tested it for a week: ${lower(t)}.`
+    Experiment: (t) => `I tested it for a week: ${lower(t)}.`,
+    "Relatable moment": (t) => `You know that moment? ${t.charAt(0).toUpperCase() + t.slice(1)}.`
   };
   function fitFor(goal) {
     return goalFit[goal] || goalFit.Saves;

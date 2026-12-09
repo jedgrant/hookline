@@ -13,9 +13,9 @@ const HooklineAssist = (() => {
   // not a measured ranking.
   const goalFit: Record<string, string[]> = {
     Saves: ["Checklist", "Educational", "Hot take", "Problem → solution"],
-    Shares: ["Hot take", "Myth busting", "Story", "Before → after"],
+    Shares: ["Relatable moment", "Hot take", "Myth busting", "Story", "Before → after"],
     Comments: ["Comparison", "Hot take", "Myth busting", "Experiment"],
-    Follows: ["Story", "Behind the scenes", "Experiment", "Educational"],
+    Follows: ["Story", "Relatable moment", "Behind the scenes", "Experiment", "Educational"],
   };
   const ctaWords: Record<string, RegExp> = {
     Saves: /\bsave\b/i,
@@ -59,6 +59,7 @@ const HooklineAssist = (() => {
     Comparison: (t) => `Two ways to see it: ${lower(t)}. Which are you?`,
     "Behind the scenes": (t) => `Behind the scenes: ${lower(t)}.`,
     Experiment: (t) => `I tested it for a week: ${lower(t)}.`,
+    "Relatable moment": (t) => `You know that moment? ${t.charAt(0).toUpperCase() + t.slice(1)}.`,
   };
   function fitFor(goal: string) {
     return goalFit[goal] || goalFit.Saves;
