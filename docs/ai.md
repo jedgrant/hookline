@@ -28,7 +28,7 @@ Every Claude action maps to a built-in action (`claudeActions` in `src/core/cont
 - Every hook concept has `text` (spoken or first line) and `cover` (on-screen cover text, 6 words or fewer, same idea). Built-in hook styles each have a `cover()` writer.
 - `s.prefs.rules` (max 12 × 140 chars) are the creator's confirmed style rules, editable in Account, sent first in `prefsSummary()`. Feedback anywhere (concept "More like this" notes, hook steer, consultant messages, free-text pass reasons) is checked by `ruleFrom()` (built-in, words like never/always/stop/avoid) and by Claude's `ruleSuggestion`; a match shows "Should this be a rule for all your content?" with Add as a rule / Just this time. Nothing becomes a rule without a yes.
 - Claude may break a rule rarely when it's confident that clearly helps growth; it must say which and why in `ruleBreak`, shown on the concept in amber.
-- `iterate` kind (7,000 max tokens, same schema as `directions`, fallback `iterateLocal` → `variations()`): 3 variations of one concept, inserted under it, guided by an optional note.
+- `iterate` kind (7,000 max tokens, same schema as `directions`, `count: 1`, fallback `iterateLocal` → one of `variations()` in rotation): one new version of a concept per click, added after that concept and its earlier versions, guided by an optional note in the card. The prompt at the top is untouched.
 
 ## Consultant
 

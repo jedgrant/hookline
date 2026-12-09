@@ -427,25 +427,32 @@ test("New video gives 3 filled-in concepts, each with 3 hooks, and starts from t
   assert.equal(a.run("s.videos[0].contentFormat"), ds[0].format);
   assert.equal(a.run("s.videos[0].options.length"), 3);
 });
-test("More like this adds 3 variations under the concept; rule-like notes are offered as style rules", () => {
+test("Each concept gets new versions one at a time, added to the set; rule-like notes are offered as style rules", () => {
   const a = setup();
   a.ctx.location.hash = "#New";
   window.HooklineStore.setField("ui.about", "Outlining a novel is like a training plan");
   window.HooklineStore.dispatch("directions");
   const first = a.run("UI.directions[0].title");
+  const about = a.run("UI.about");
   window.HooklineStore.dispatch("iterate", "0|Never use questions as hooks");
-  assert.equal(a.run("UI.directions.length"), 6);
+  assert.equal(a.run("UI.directions.length"), 4);
   assert.equal(a.run("UI.directions[1].variantOf"), first);
-  assert.ok(a.run("UI.directions.slice(1,4).every(d=>d.hooks.length===3&&d.hooks.every(h=>h.cover))"));
+  assert.ok(a.run("UI.directions[1].hooks.length===3&&UI.directions[1].hooks.every(h=>h.cover)"));
+  assert.equal(a.run("UI.about"), about);
   assert.match(a.run("UI.ruleAsk.text"), /Never use questions as hooks/);
   assert.match(a.render(), /Should this be a rule for all your content/);
   window.HooklineStore.dispatch("ruleAdd", "Never use questions as hooks");
   assert.equal(a.run("s.prefs.rules.join()"), "Never use questions as hooks");
   assert.equal(a.run("UI.ruleAsk"), undefined);
   assert.match(a.run("A.prefsSummary()"), /^Style rules: 1\. Never use questions as hooks/);
-  // A plain note is not a rule.
+  // A plain note is not a rule. A second version goes after the first, and a version of a version stays in the group.
   window.HooklineStore.dispatch("iterate", "0|aim it at beginners");
   assert.equal(a.run("UI.ruleAsk"), undefined);
+  assert.equal(a.run("UI.directions[2].steer"), "aim it at beginners");
+  window.HooklineStore.dispatch("iterate", "2|");
+  assert.equal(a.run("UI.directions.length"), 6);
+  assert.equal(a.run("UI.directions[3].variantOf"), first);
+  assert.notEqual(a.run("UI.directions[4].variantOf"), first);
   // Picking a hook also sets the matching cover text.
   window.HooklineStore.dispatch("conceptHook", "0|1");
   const h = a.run("UI.directions[0].hooks[1]");

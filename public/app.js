@@ -1204,7 +1204,9 @@ function actions(act, id) {
       if (!base) break;
       const steer = id.split("|").slice(1).join("|");
       if (steer.trim()) proposeRule(A.ruleFrom(steer), "your note on a concept");
-      insertVariations(id, A.variations(base, UI.about, s.goal, steer.trim()));
+      const n = UI.directions.filter((d) => d.variantOf === (base.variantOf || base.title)).length;
+      const all = A.variations(base, UI.about, s.goal, steer.trim());
+      insertVariations(id, [all[n % all.length]]);
       break;
     }
     case "ruleAdd": {
@@ -1522,7 +1524,7 @@ const actionMessages = {
   subs: "Subtitle status updated.",
   restore: "Suggestion restored.",
   ruleAdd: "Added to your style rules.",
-  iterateLocal: "Three variations are ready.",
+  iterateLocal: "New version added.",
   consultAccept: "Applied.",
   contentFormat: "Format updated."
 };
@@ -1570,12 +1572,15 @@ function cleanDirections(raw) {
 }
 function insertVariations(id, list) {
   const [i, ...rest] = id.split("|");
-  const base = UI.directions[Number(i)];
-  if (!base) return;
+  const at = Number(i);
+  const base = UI.directions[at];
+  if (!base || !list[0]) return;
+  const root = base.variantOf || base.title;
   const steer = rest.join("|").trim().slice(0, 200);
-  const marked = list.map((d) => ({ ...d, variantOf: base.title, ...steer ? { steer } : {} }));
-  UI.directions.splice(Number(i) + 1, 0, ...marked);
-  UI.directions = UI.directions.slice(0, 12);
+  let end = at;
+  while (UI.directions[end + 1]?.variantOf === root) end++;
+  UI.directions.splice(end + 1, 0, { ...list[0], variantOf: root, ...steer ? { steer } : {} });
+  UI.directions = UI.directions.slice(0, 15);
 }
 function proposeRule(text, from) {
   const rule = (text || "").trim().slice(0, 140);
@@ -1651,6 +1656,8 @@ async function claudeAction(act, id) {
     goal: s.goal,
     base: base && { title: base.title, angle: base.angle, format: base.format, purpose: base.purpose, approach: base.approach, hooks: base.hooks, outline: base.outline },
     steer,
+    count: 1,
+    earlier: UI.directions.filter((d) => d.variantOf === (base?.variantOf || base?.title)).map((d) => d.hook).slice(-4),
     library: { ...libraryBrief(), formats: Object.fromEntries(Object.entries(HooklineLibrary.formats).map(([k, f]) => [k, f.description])) },
     voice: WorkspaceSeed.voice,
     prefs: A.prefsSummary()

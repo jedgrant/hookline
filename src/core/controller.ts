@@ -1367,7 +1367,10 @@ function actions(act: string, id: string) {
       if (!base) break;
       const steer = id.split("|").slice(1).join("|");
       if (steer.trim()) proposeRule(A.ruleFrom(steer), "your note on a concept");
-      insertVariations(id, A.variations(base, UI.about, s.goal, steer.trim()));
+      // Built-in versions rotate: fresh hooks first, then other structures.
+      const n = UI.directions.filter((d) => d.variantOf === (base.variantOf || base.title)).length;
+      const all = A.variations(base, UI.about, s.goal, steer.trim());
+      insertVariations(id, [all[n % all.length]]);
       break;
     }
     case "ruleAdd": {
@@ -1699,7 +1702,7 @@ const actionMessages: Record<string, string> = {
   subs: "Subtitle status updated.",
   restore: "Suggestion restored.",
   ruleAdd: "Added to your style rules.",
-  iterateLocal: "Three variations are ready.",
+  iterateLocal: "New version added.",
   consultAccept: "Applied.",
   contentFormat: "Format updated.",
 };
@@ -1754,15 +1757,19 @@ function cleanDirections(raw: Direction[]): Direction[] {
       return out;
     });
 }
-// Variations go right after the concept they came from. The list stays short.
+// One new version at a time, added after the concept and its earlier versions.
+// The prompt at the top is never touched. Older versions drop off past 15.
 function insertVariations(id: string, list: Direction[]) {
   const [i, ...rest] = id.split("|");
-  const base = UI.directions[Number(i)];
-  if (!base) return;
+  const at = Number(i);
+  const base = UI.directions[at];
+  if (!base || !list[0]) return;
+  const root = base.variantOf || base.title;
   const steer = rest.join("|").trim().slice(0, 200);
-  const marked = list.map((d) => ({ ...d, variantOf: base.title, ...(steer ? { steer } : {}) }));
-  UI.directions.splice(Number(i) + 1, 0, ...marked);
-  UI.directions = UI.directions.slice(0, 12);
+  let end = at;
+  while (UI.directions[end + 1]?.variantOf === root) end++;
+  UI.directions.splice(end + 1, 0, { ...list[0], variantOf: root, ...(steer ? { steer } : {}) });
+  UI.directions = UI.directions.slice(0, 15);
 }
 // Ask before a piece of feedback becomes a standing rule.
 function proposeRule(text: string, from: string) {
@@ -1843,6 +1850,8 @@ async function claudeAction(act: string, id: string) {
           goal: s.goal,
           base: base && { title: base.title, angle: base.angle, format: base.format, purpose: base.purpose, approach: base.approach, hooks: base.hooks, outline: base.outline },
           steer,
+          count: 1,
+          earlier: UI.directions.filter((d) => d.variantOf === (base?.variantOf || base?.title)).map((d) => d.hook).slice(-4),
           library: { ...libraryBrief(), formats: Object.fromEntries(Object.entries(HooklineLibrary.formats).map(([k, f]) => [k, f.description])) },
           voice: WorkspaceSeed.voice,
           prefs: A.prefsSummary(),

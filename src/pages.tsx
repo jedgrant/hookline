@@ -263,45 +263,35 @@ function QuickCapture() {
     </form>
   );
 }
-// Variations of one concept, steered by a short note. A note that reads like a
-// standing rule ("never…", "always…") is offered as a style rule, after asking.
+// One new version of this concept at a time, steered by an optional note. It's
+// added to the set under this concept. A note that reads like a standing rule
+// ("never…", "always…") is offered as a style rule, after asking.
 function MoreLikeThis({ index }: { index: number }) {
-  const [open, setOpen] = useState(false);
   const [steer, setSteer] = useState("");
   const busy = store().read().UI.busy;
-  if (!open)
-    return (
-      <Button variant="outline" size="sm" className="self-start" onClick={() => setOpen(true)}>
-        <Sparkles />
-        More like this
-      </Button>
-    );
   return (
     <form
-      className="flex flex-wrap gap-2 items-end rounded-lg border bg-muted/40 p-3"
+      className="flex flex-wrap gap-2 items-center border-t pt-3"
       onSubmit={(e) => {
         e.preventDefault();
         store().dispatch("iterate", index + "|" + steer.trim());
         setSteer("");
-        setOpen(false);
       }}
     >
-      <div className="flex-1 min-w-56 space-y-1">
-        <Label htmlFor={"steer-" + index}>What should the new versions change? (optional)</Label>
-        <Input
-          id={"steer-" + index}
-          value={steer}
-          maxLength={200}
-          autoFocus
-          onChange={(e) => setSteer(e.target.value)}
-          placeholder="e.g. aim it at beginners, make the hooks more specific, try it as a carousel"
-        />
-      </div>
-      <Button type="submit" size="sm" disabled={!!busy}>
-        {busy === "iterate" ? "Thinking…" : "Make 3 variations"}
-      </Button>
-      <Button type="button" size="sm" variant="ghost" onClick={() => setOpen(false)}>
-        Cancel
+      <Label htmlFor={"steer-" + index} className="sr-only">
+        What should the new version change?
+      </Label>
+      <Input
+        id={"steer-" + index}
+        value={steer}
+        maxLength={200}
+        onChange={(e) => setSteer(e.target.value)}
+        placeholder="Change something: aim it at beginners, punchier hooks, make it a carousel…"
+        className="flex-1 min-w-56"
+      />
+      <Button type="submit" size="sm" variant="outline" disabled={!!busy}>
+        <Sparkles />
+        {busy === "iterate" ? "Thinking…" : steer.trim() ? "Make this version" : "Another version"}
       </Button>
     </form>
   );
@@ -361,9 +351,11 @@ export function NewVideo({ state }: PageProps) {
         {UI.directions.length > 0 && (
           <>
             <div className="flex flex-wrap items-baseline justify-between gap-2 pt-2">
-              <h2 className="text-lg font-semibold">3 concepts to choose from</h2>
+              <h2 className="text-lg font-semibold">
+                {UI.directions.length === 3 ? "3 concepts to choose from" : UI.directions.length + " concepts and versions"}
+              </h2>
               <p className="text-xs text-muted-foreground">
-                {UI.directionSource === "Claude" ? "Written by Claude" : "Built-in suggestions"} · pick a hook, then start
+                {UI.directionSource === "Claude" ? "Written by Claude" : "Built-in suggestions"} · pick a hook, ask for new versions of any concept, then start
               </p>
             </div>
             {UI.directions.map((d, i) => {
