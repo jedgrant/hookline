@@ -692,6 +692,56 @@ function taste(kind: string, name: string | undefined, chosen = true) {
   A.learn(s.prefs, kind, name, chosen);
 }
 // Platforms and aspect follow the format unless the creator changed them.
+// A video built from a concept: format, structure, picked hook and cover, the
+// other hooks as options, and the beat plan as drafts to review.
+function videoFromConcept(d: Direction, from: Idea, about: string) {
+  const item = M.video(from, s.goal);
+  item.angle = about.trim();
+  item.approach = d.approach;
+  item.hook = d.hook;
+  const chosenHook = d.hooks?.[d.pick || 0];
+  if (chosenHook?.cover) item.cover = chosenHook.cover;
+  item.purpose = d.purpose || "";
+  item.hookStyle = d.hookStyle || "";
+  item.filmingStyle = d.filmingStyle || "";
+  if (d.format) setFormat(item, d.format);
+  item.beats = M.beats(d.approach, d.hook);
+  // The other hook concepts stay available as options in Plan.
+  if (d.hooks?.length) {
+    item.options = d.hooks.map((x) => x.text);
+    item.optionStyles = d.hooks.map((x) => x.style);
+  }
+  // Carry the direction's beat plan into the script as drafts to review.
+  d.outline?.forEach((o, i) => {
+    const b = item.beats[i];
+    if (b && i > 0 && o.line) {
+      b.say = o.line;
+      b.screen = b.label;
+      b.accepted = false;
+    }
+  });
+  return item;
+}
+// Saved concepts keep only what's needed to start from them later.
+function conceptRecord(d: Direction): Direction {
+  const keep: Direction = {
+    title: d.title,
+    approach: d.approach,
+    hook: d.hook,
+    why: d.why || "",
+    beats: d.beats,
+    angle: d.angle || "",
+    purpose: d.purpose || "",
+    hookStyle: d.hookStyle || "",
+    filmingStyle: d.filmingStyle || "",
+    format: d.format || "Short video",
+    hooks: (d.hooks || []).map((h) => ({ style: h.style, text: h.text, cover: h.cover || "" })),
+    pick: d.pick || 0,
+    outline: (d.outline || []).map((o) => ({ label: o.label, line: o.line })),
+  };
+  if (d.ruleBreak) keep.ruleBreak = d.ruleBreak;
+  return keep;
+}
 function setFormat(v: Video, id: string) {
   const L = HooklineLibrary;
   const next = L.formats[id];
@@ -1151,31 +1201,7 @@ function actions(act: string, id: string) {
           taste("format", o.format);
         }
       });
-      const item = M.video(M.idea(d.title), s.goal);
-      item.angle = UI.about.trim();
-      item.approach = d.approach;
-      item.hook = d.hook;
-      const chosenHook = d.hooks?.[d.pick || 0];
-      if (chosenHook?.cover) item.cover = chosenHook.cover;
-      item.purpose = d.purpose || "";
-      item.hookStyle = d.hookStyle || "";
-      item.filmingStyle = d.filmingStyle || "";
-      if (d.format) setFormat(item, d.format);
-      item.beats = M.beats(d.approach, d.hook);
-      // The other hook concepts stay available as options in Plan.
-      if (d.hooks?.length) {
-        item.options = d.hooks.map((x) => x.text);
-        item.optionStyles = d.hooks.map((x) => x.style);
-      }
-      // Carry the direction's beat plan into the script as drafts to review.
-      d.outline?.forEach((o, i) => {
-        const b = item.beats[i];
-        if (b && i > 0 && o.line) {
-          b.say = o.line;
-          b.screen = b.label;
-          b.accepted = false;
-        }
-      });
+      const item = videoFromConcept(d, M.idea(d.title), UI.about);
       if (cloud) item.assignee = editingAs();
       s.videos.unshift(item);
       UI.about = "";
@@ -1294,6 +1320,14 @@ function actions(act: string, id: string) {
     }
     case "develop": {
       let item = s.videos.find((v) => v.ideaId === id);
+      if (!item && c.concept) {
+        item = videoFromConcept(c.concept, c, c.notes || c.angle || "");
+        if (cloud) {
+          item.assignee = editingAs();
+          item.id = c.id;
+        }
+        s.videos.unshift(item);
+      }
       if (!item) {
         item = M.video(c, s.goal);
         if (cloud) {
@@ -1384,6 +1418,31 @@ function actions(act: string, id: string) {
     case "ruleDismiss":
       UI.ruleAsk = undefined;
       break;
+    case "saveConcept": {
+      const d = UI.directions[idx];
+      if (!d) break;
+      if (d.savedId) {
+        // Saving again after picking another hook updates the saved copy.
+        const kept = s.bank.find((x) => x.id === d.savedId);
+        if (kept) {
+          kept.concept = conceptRecord(d);
+          kept.archived = false;
+          break;
+        }
+      }
+      const item = M.idea(d.title);
+      const hook = d.hooks?.[d.pick || 0];
+      item.angle = d.angle || "";
+      item.notes = UI.about.trim().slice(0, 500);
+      item.descriptionText = [d.format, d.approach, hook && "Hook: " + hook.text].filter(Boolean).join(" · ");
+      item.hooks = (d.hooks || []).map((x) => x.text);
+      item.concept = conceptRecord(d);
+      s.bank.unshift(item);
+      d.savedId = item.id;
+      taste("approach", d.approach);
+      taste("format", d.format);
+      break;
+    }
     case "conceptHook": {
       const [i, j] = id.split("|").map(Number);
       const d = UI.directions[i];
@@ -1702,6 +1761,7 @@ const actionMessages: Record<string, string> = {
   subs: "Subtitle status updated.",
   restore: "Suggestion restored.",
   ruleAdd: "Added to your style rules.",
+  saveConcept: "Saved to Ideas. Start it from there any time.",
   iterateLocal: "New version added.",
   consultAccept: "Applied.",
   contentFormat: "Format updated.",

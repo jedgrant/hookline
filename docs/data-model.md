@@ -14,6 +14,7 @@ One Firestore document per video, idea, analogy or concept under `workspaces/def
 - **Video**: title, audience, takeaway, goal, topic, approach, hook, hook `options`, beats (stable ids), per-platform packages (caption, cover, Shorts title, schedule, link), `stage`, `blocked`, editor notes, optional `analogyId` + `analogyApplication`, optional `review` (a saved `CheckReport`, source "Built-in" or "Claude").
 - New optional video fields (Dec 9, 2026): `purpose`, `hookStyle`, `filmingStyle`, `optionStyles` (style per hook option), `shotNotes`. Beats gain optional `direction`, `shotSource`, `shotReason`; `shot` now stores a library id such as `D1` (old names like "Face to camera" still resolve). No migration needed.
 - Dec 9, 2026 (later): `contentFormat` (a `library.formats` name; missing means Short video) and `consult` (consultant chat, last 12 messages, each with recs `{kind, value, label, why, status, reason}`). `format` stays the aspect ratio. A Carousel or Text post reuses beats as slides or paragraphs. No migration needed.
+- Ideas may carry `concept` (a saved New video concept: format, structure, 3 hooks with cover text, picked hook, beat lines). "Start from this concept" builds the video from it.
 - **Idea**: title, type (Idea, Analogy, Series), TipTap JSON description + plain text, notes.
 - **Beat**: id, name, timing, spoken line, on-screen text, shot, audio, source, status (empty, drafted, reviewed).
 

@@ -35,6 +35,8 @@ import {
   Users,
   User,
   CheckCircle2,
+  Check,
+  Bookmark,
   AlertCircle,
   LogIn,
   Sparkles,
@@ -301,7 +303,20 @@ export function NewVideo({ state }: PageProps) {
     { helpers: h } = store();
   return (
     <>
-      <Header eyebrow="Start a video" title="What's the video about?" />
+      <Header eyebrow="Start a video" title="What's the video about?">
+        {s.bank.some((c) => c.concept && !c.archived) && (
+          <Button
+            variant="outline"
+            onClick={() => {
+              store().dispatch("banktab", "Concepts");
+              location.hash = "Ideas";
+            }}
+          >
+            <Bookmark />
+            Saved concepts ({s.bank.filter((c) => c.concept && !c.archived).length})
+          </Button>
+        )}
+      </Header>
       <div className="stack max-w-4xl">
         <Section>
           <div className="space-y-2">
@@ -444,6 +459,9 @@ export function NewVideo({ state }: PageProps) {
                     <Action act="useDirection" id={i} variant={d.recommended ? "default" : "outline"} icon={ArrowRight}>
                       Start with this concept
                     </Action>
+                    <Action act="saveConcept" id={i} variant={d.savedId ? "secondary" : "outline"} icon={d.savedId ? Check : Bookmark}>
+                      {d.savedId ? "Saved to Ideas" : "Save for later"}
+                    </Action>
                     <Action act="passDirection" id={i} variant="ghost">
                       Not for me
                     </Action>
@@ -490,7 +508,8 @@ export function Bank({ state }: PageProps) {
     (c) =>
       !c.archived &&
       (UI.bank === "All types" ||
-        (UI.bank === "Ready to make"
+        (UI.bank === "Concepts" ? !!c.concept :
+        UI.bank === "Ready to make"
           ? A.ideaReady(c) && h.ideaType(c) !== "Analogy"
           : UI.bank === "Needs an angle"
             ? !A.ideaReady(c)
@@ -510,7 +529,7 @@ export function Bank({ state }: PageProps) {
         </Section>
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div className="row" role="group" aria-label="Filter ideas">
-            {["All types", "Ready to make", "Needs an angle", "Idea", "Analogy", "Series"].map(
+            {["All types", "Concepts", "Ready to make", "Needs an angle", "Idea", "Analogy", "Series"].map(
               (f) => (
                 <Button
                   key={f}
@@ -584,7 +603,24 @@ export function Bank({ state }: PageProps) {
                     )}
                   </div>
                 </div>
-                {!ready && UI.sample && (
+                {c.concept && (
+                  <div className="rounded-lg border bg-muted/40 p-2.5 text-sm space-y-1">
+                    <p className="text-xs text-muted-foreground">
+                      {[c.concept.format, c.concept.purpose, c.concept.approach].filter(Boolean).join(" · ")}
+                    </p>
+                    <p className="leading-snug">“{c.concept.hooks?.[c.concept.pick || 0]?.text || c.concept.hook}”</p>
+                    <details>
+                      <summary className="cursor-pointer text-xs text-primary">
+                        {(c.concept.hooks?.length || 1) + " hooks · " + (c.concept.outline?.length || c.concept.beats.length) + " beats"}
+                      </summary>
+                      <ul className="mt-1 space-y-0.5 text-muted-foreground">
+                        {c.concept.hooks?.map((x, j) => <li key={"h" + j}>Hook: {x.text}{x.cover ? " (cover: " + x.cover + ")" : ""}</li>)}
+                        {c.concept.outline?.map((o, j) => <li key={"o" + j}>{j + 1}. {o.label}: {o.line}</li>)}
+                      </ul>
+                    </details>
+                  </div>
+                )}
+                {!ready && UI.sample && !c.concept && (
                   <details className="text-sm">
                     <summary className="cursor-pointer text-primary">Suggest angles</summary>
                     <ul className="mt-1 list-disc pl-5 text-muted-foreground">
@@ -605,7 +641,7 @@ export function Bank({ state }: PageProps) {
                     </Action>
                   ) : (
                     <Action act="develop" id={c.id} variant="default">
-                      Make this
+                      {c.concept ? "Start from this concept" : "Make this"}
                     </Action>
                   )}
                 </div>

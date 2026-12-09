@@ -464,3 +464,30 @@ test("Plan check flags a hook that doesn't name the topic", () => {
   assert.equal(a.run("A.vagueHook('I did everything right and still felt stuck', 'Writing every day is overrated')"), true);
   assert.equal(a.run("A.vagueHook('Why writing every day won\\'t finish your novel', 'Writing every day is overrated')"), false);
 });
+test("Concepts can be saved for later and started from Ideas with their hooks and beats", () => {
+  const a = setup();
+  a.ctx.location.hash = "#New";
+  window.HooklineStore.setField("ui.about", "Outlining a novel is like a training plan");
+  window.HooklineStore.dispatch("directions");
+  window.HooklineStore.dispatch("conceptHook", "1|2");
+  window.HooklineStore.dispatch("saveConcept", "0");
+  window.HooklineStore.dispatch("saveConcept", "1");
+  assert.equal(a.run("s.bank.filter(c=>c.concept).length"), 2);
+  assert.match(a.render(), />Saved to Ideas</);
+  assert.match(a.render(), /Saved concepts \(2\)/);
+  // Saving again updates the same idea instead of adding another.
+  window.HooklineStore.dispatch("saveConcept", "1");
+  assert.equal(a.run("s.bank.filter(c=>c.concept).length"), 2);
+  const saved = a.run("s.bank.find(c=>c.concept&&c.concept.pick===2)");
+  a.ctx.location.hash = "#Ideas";
+  window.HooklineStore.dispatch("banktab", "Concepts");
+  assert.match(a.render(), />Start from this concept</);
+  window.HooklineStore.dispatch("develop", saved.id);
+  const v = a.run("s.videos[0]");
+  assert.equal(v.ideaId, saved.id);
+  assert.equal(v.hook, saved.concept.hooks[2].text);
+  assert.equal(v.cover, saved.concept.hooks[2].cover);
+  assert.equal(v.approach, saved.concept.approach);
+  assert.equal(v.contentFormat, saved.concept.format);
+  assert.equal(v.options.length, 3);
+});

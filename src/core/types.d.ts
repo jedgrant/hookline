@@ -46,6 +46,7 @@ declare global {
     variantOf?: string; // title of the concept this is a variation of
     steer?: string; // the note that guided the variation
     ruleBreak?: string; // which style rule this concept breaks on purpose, and why
+    savedId?: string; // the idea it was saved as (UI only)
   }
   // What Hookline has learned about the creator's taste. Counters only, bounded in size,
   // so the summary sent to Claude stays a few hundred characters.
@@ -176,6 +177,7 @@ declare global {
     description?: JSONContent;
     descriptionText?: string;
     hooks?: string[];
+    concept?: Direction; // a saved New video concept: start a video from it later
     archived?: boolean;
     _audit?: Audit;
   }

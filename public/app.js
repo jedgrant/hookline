@@ -582,6 +582,51 @@ function taste(kind, name, chosen = true) {
   s.prefs ??= A.emptyPrefs();
   A.learn(s.prefs, kind, name, chosen);
 }
+function videoFromConcept(d, from, about) {
+  const item = M.video(from, s.goal);
+  item.angle = about.trim();
+  item.approach = d.approach;
+  item.hook = d.hook;
+  const chosenHook = d.hooks?.[d.pick || 0];
+  if (chosenHook?.cover) item.cover = chosenHook.cover;
+  item.purpose = d.purpose || "";
+  item.hookStyle = d.hookStyle || "";
+  item.filmingStyle = d.filmingStyle || "";
+  if (d.format) setFormat(item, d.format);
+  item.beats = M.beats(d.approach, d.hook);
+  if (d.hooks?.length) {
+    item.options = d.hooks.map((x) => x.text);
+    item.optionStyles = d.hooks.map((x) => x.style);
+  }
+  d.outline?.forEach((o, i) => {
+    const b = item.beats[i];
+    if (b && i > 0 && o.line) {
+      b.say = o.line;
+      b.screen = b.label;
+      b.accepted = false;
+    }
+  });
+  return item;
+}
+function conceptRecord(d) {
+  const keep = {
+    title: d.title,
+    approach: d.approach,
+    hook: d.hook,
+    why: d.why || "",
+    beats: d.beats,
+    angle: d.angle || "",
+    purpose: d.purpose || "",
+    hookStyle: d.hookStyle || "",
+    filmingStyle: d.filmingStyle || "",
+    format: d.format || "Short video",
+    hooks: (d.hooks || []).map((h) => ({ style: h.style, text: h.text, cover: h.cover || "" })),
+    pick: d.pick || 0,
+    outline: (d.outline || []).map((o) => ({ label: o.label, line: o.line }))
+  };
+  if (d.ruleBreak) keep.ruleBreak = d.ruleBreak;
+  return keep;
+}
 function setFormat(v, id) {
   const L = HooklineLibrary;
   const next = L.formats[id];
@@ -998,29 +1043,7 @@ function actions(act, id) {
           taste("format", o.format);
         }
       });
-      const item = M.video(M.idea(d.title), s.goal);
-      item.angle = UI.about.trim();
-      item.approach = d.approach;
-      item.hook = d.hook;
-      const chosenHook = d.hooks?.[d.pick || 0];
-      if (chosenHook?.cover) item.cover = chosenHook.cover;
-      item.purpose = d.purpose || "";
-      item.hookStyle = d.hookStyle || "";
-      item.filmingStyle = d.filmingStyle || "";
-      if (d.format) setFormat(item, d.format);
-      item.beats = M.beats(d.approach, d.hook);
-      if (d.hooks?.length) {
-        item.options = d.hooks.map((x) => x.text);
-        item.optionStyles = d.hooks.map((x) => x.style);
-      }
-      d.outline?.forEach((o, i) => {
-        const b = item.beats[i];
-        if (b && i > 0 && o.line) {
-          b.say = o.line;
-          b.screen = b.label;
-          b.accepted = false;
-        }
-      });
+      const item = videoFromConcept(d, M.idea(d.title), UI.about);
       if (cloud) item.assignee = editingAs();
       s.videos.unshift(item);
       UI.about = "";
@@ -1131,6 +1154,14 @@ function actions(act, id) {
     }
     case "develop": {
       let item = s.videos.find((v2) => v2.ideaId === id);
+      if (!item && c.concept) {
+        item = videoFromConcept(c.concept, c, c.notes || c.angle || "");
+        if (cloud) {
+          item.assignee = editingAs();
+          item.id = c.id;
+        }
+        s.videos.unshift(item);
+      }
       if (!item) {
         item = M.video(c, s.goal);
         if (cloud) {
@@ -1220,6 +1251,30 @@ function actions(act, id) {
     case "ruleDismiss":
       UI.ruleAsk = void 0;
       break;
+    case "saveConcept": {
+      const d = UI.directions[idx];
+      if (!d) break;
+      if (d.savedId) {
+        const kept = s.bank.find((x) => x.id === d.savedId);
+        if (kept) {
+          kept.concept = conceptRecord(d);
+          kept.archived = false;
+          break;
+        }
+      }
+      const item = M.idea(d.title);
+      const hook = d.hooks?.[d.pick || 0];
+      item.angle = d.angle || "";
+      item.notes = UI.about.trim().slice(0, 500);
+      item.descriptionText = [d.format, d.approach, hook && "Hook: " + hook.text].filter(Boolean).join(" \xB7 ");
+      item.hooks = (d.hooks || []).map((x) => x.text);
+      item.concept = conceptRecord(d);
+      s.bank.unshift(item);
+      d.savedId = item.id;
+      taste("approach", d.approach);
+      taste("format", d.format);
+      break;
+    }
     case "conceptHook": {
       const [i, j] = id.split("|").map(Number);
       const d = UI.directions[i];
@@ -1524,6 +1579,7 @@ const actionMessages = {
   subs: "Subtitle status updated.",
   restore: "Suggestion restored.",
   ruleAdd: "Added to your style rules.",
+  saveConcept: "Saved to Ideas. Start it from there any time.",
   iterateLocal: "New version added.",
   consultAccept: "Applied.",
   contentFormat: "Format updated."
