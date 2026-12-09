@@ -64,6 +64,20 @@ const HooklineAssist = (() => {
       c[1] = Math.round(c[1] / 2);
     }
   }
+  const stop = new Set("this that with from your have about what when they them their there will just like into than then were been being more most some very really things thing".split(" "));
+  const contentWords = (t) => (t.toLowerCase().match(/[a-z][a-z'-]{3,}/g) || []).filter((w) => !stop.has(w)).map((w) => w.replace(/(ing|ed|es|s)$/, ""));
+  function vagueHook(hook, topic) {
+    const t = new Set(contentWords(topic));
+    if (!t.size) return false;
+    return !contentWords(hook).some((w) => t.has(w));
+  }
+  const ruleWords = /\b(always|never|don't|do not|dont|stop|avoid|no more|every time|make sure|i hate|i don't like|i prefer|should always|should never|without)\b/i;
+  function ruleFrom(text) {
+    const t = text.trim().replace(/\s+/g, " ");
+    if (t.length < 8 || t.length > 200 || !ruleWords.test(t)) return "";
+    const r = t.replace(/^(please|pls|and|also|ok|okay)[, ]+/i, "").replace(/[.!]+$/, "");
+    return (r.charAt(0).toUpperCase() + r.slice(1)).slice(0, 140);
+  }
   function emptyPrefs() {
     return { picks: {}, likes: "", dislikes: "", hooks: [] };
   }
@@ -90,7 +104,9 @@ const HooklineAssist = (() => {
       p.hooks.length && "Hooks they picked: " + p.hooks.slice(-3).map((h) => "\u201C" + h + "\u201D").join(" ")
     ].filter(Boolean);
     const out = lines.join("\n");
-    return out.length > max ? out.slice(0, max - 1) + "\u2026" : out;
+    const taste = out.length > max ? out.slice(0, max - 1) + "\u2026" : out;
+    const rules = (p.rules || []).filter((r) => r.trim());
+    return (rules.length ? "Style rules: " + rules.map((r, i) => i + 1 + ". " + r).join(" ") + (taste ? "\n" : "") : "") + taste;
   }
   function ranked(goal, purpose = "") {
     const fit = fitFor(goal);
@@ -202,9 +218,36 @@ const HooklineAssist = (() => {
       };
     });
   }
+  function variations(base, about, goal = "Saves", steer = "") {
+    const topic = firstSentence(about) || base.title;
+    const p = base.purpose || approachOf(base.approach)?.purposes[0] || "";
+    const used = new Set((base.hooks || []).map((h) => h.style));
+    const others = ranked(goal, p).filter((a) => a !== base.approach).slice(0, 2);
+    return [base.approach, ...others].map((approach, i) => {
+      const a = approachOf(approach);
+      const styles = [...a.hookStyles, ...Object.keys(L.hookStyles)].filter((x, n, all) => all.indexOf(x) === n && (i > 0 || !used.has(x)));
+      const hooks = conceptHooks(approach, styles[0], topic);
+      const ctx = { topic, audience: "", takeaway: "", goal, hook: hooks[0].text };
+      return {
+        approach,
+        purpose: p,
+        hookStyle: hooks[0].style,
+        filmingStyle: a.filming[0],
+        format: i === 0 ? base.format : formatsFor(approach)[0],
+        title: base.title,
+        hook: hooks[0].text,
+        hooks,
+        pick: 0,
+        angle: i === 0 ? "Same structure, new ways in." : `Same idea as a ${approach.toLowerCase()}.`,
+        why: a.bestFor + (steer ? " (Built-in variations can't read your note; sign in for Claude to use it.)" : ""),
+        beats: a.beats,
+        outline: a.beats.map((label) => ({ label, line: beatLine(label, ctx) }))
+      };
+    });
+  }
   function conceptHooks(approach, style, topic, n = 3) {
     const styles = [style, ...approachOf(approach)?.hookStyles || [], ...Object.keys(L.hookStyles).sort((a, b) => liking("hookStyle", b) - liking("hookStyle", a))].filter((x, i, all) => all.indexOf(x) === i && L.hookStyles[x]);
-    return styles.slice(0, n).map((s) => ({ style: s, text: writeHook(s, topic) }));
+    return styles.slice(0, n).map((s) => ({ style: s, text: writeHook(s, topic), cover: L.hookStyles[s].cover(clean(topic)) }));
   }
   const tension = /\?|\b(not|stop|don't|never|nobody|most people|why|wrong|mistake|secret|actually|instead|but|opinion|truth|wish|hard way|result|ever|moment)\b|\d/i;
   function tensionHook(v) {
@@ -294,6 +337,14 @@ const HooklineAssist = (() => {
         status: "warn",
         text: "The hook is long",
         detail: "Viewers decide in about a second. Aim for under 12 words."
+      });
+    else if (vagueHook(hook, [v.title, v.angle, v.domain].join(" ")))
+      items.push({
+        id: "hook",
+        status: "warn",
+        text: "The hook doesn't say what the video is about",
+        detail: "Read as cover text by a stranger scrolling, it should name the topic in concrete words.",
+        fix: { label: "Use it", field: "v.hook", value: tensionHook(v) }
       });
     else if (clean(hook).toLowerCase() === clean(v.title).toLowerCase() || !tension.test(hook))
       items.push({
@@ -680,6 +731,9 @@ const HooklineAssist = (() => {
     shotNotes,
     formatsFor,
     conceptHooks,
+    variations,
+    vagueHook,
+    ruleFrom,
     consultLocal,
     beatLine,
     tensionHook,

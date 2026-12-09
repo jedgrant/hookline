@@ -18,6 +18,7 @@ import { Home, NewVideo, Bank, Videos, Search, Account, Team } from "./pages";
 import { VideoWorkspace } from "./video";
 import { IdeaEditor } from "./components/idea-editor";
 import { Consultant } from "./components/consultant";
+import { RuleAsk } from "./components/rule-ask";
 import { Action, LinkButton, store } from "./components/shared";
 import {
   Home as HomeIcon,
@@ -286,12 +287,15 @@ export function App() {
               <h1>Opening workspace…</h1>
             </div>
           ) : (
+            <>
+            {state.UI.ruleAsk && <RuleAsk key={state.UI.ruleAsk.text} ask={state.UI.ruleAsk} />}
             <ErrorBoundary
               area={"page " + route}
               key={route === "video" ? state.route.slice(0, 3).join("/") : route}
             >
               <Page state={state} />
             </ErrorBoundary>
+            </>
           )}
         </main>
         {consult && (

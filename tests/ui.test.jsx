@@ -427,3 +427,33 @@ test("New video gives 3 filled-in concepts, each with 3 hooks, and starts from t
   assert.equal(a.run("s.videos[0].contentFormat"), ds[0].format);
   assert.equal(a.run("s.videos[0].options.length"), 3);
 });
+test("More like this adds 3 variations under the concept; rule-like notes are offered as style rules", () => {
+  const a = setup();
+  a.ctx.location.hash = "#New";
+  window.HooklineStore.setField("ui.about", "Outlining a novel is like a training plan");
+  window.HooklineStore.dispatch("directions");
+  const first = a.run("UI.directions[0].title");
+  window.HooklineStore.dispatch("iterate", "0|Never use questions as hooks");
+  assert.equal(a.run("UI.directions.length"), 6);
+  assert.equal(a.run("UI.directions[1].variantOf"), first);
+  assert.ok(a.run("UI.directions.slice(1,4).every(d=>d.hooks.length===3&&d.hooks.every(h=>h.cover))"));
+  assert.match(a.run("UI.ruleAsk.text"), /Never use questions as hooks/);
+  assert.match(a.render(), /Should this be a rule for all your content/);
+  window.HooklineStore.dispatch("ruleAdd", "Never use questions as hooks");
+  assert.equal(a.run("s.prefs.rules.join()"), "Never use questions as hooks");
+  assert.equal(a.run("UI.ruleAsk"), undefined);
+  assert.match(a.run("A.prefsSummary()"), /^Style rules: 1\. Never use questions as hooks/);
+  // A plain note is not a rule.
+  window.HooklineStore.dispatch("iterate", "0|aim it at beginners");
+  assert.equal(a.run("UI.ruleAsk"), undefined);
+  // Picking a hook also sets the matching cover text.
+  window.HooklineStore.dispatch("conceptHook", "0|1");
+  const h = a.run("UI.directions[0].hooks[1]");
+  window.HooklineStore.dispatch("useDirection", "0");
+  assert.equal(a.run("s.videos[0].cover"), h.cover);
+});
+test("Plan check flags a hook that doesn't name the topic", () => {
+  const a = setup();
+  assert.equal(a.run("A.vagueHook('I did everything right and still felt stuck', 'Writing every day is overrated')"), true);
+  assert.equal(a.run("A.vagueHook('Why writing every day won\\'t finish your novel', 'Writing every day is overrated')"), false);
+});

@@ -1,0 +1,5 @@
+Task: the creator liked a concept ("base") and wants 3 new variations of it, guided by their note ("steer", may be empty). Keep what makes the base work (the core idea and topic) and change what the steer asks for. If the steer is empty, give three clearly different takes: one that keeps the structure with sharper hooks and lines, and two that try another approach or format from the library.
+
+Return exactly 3 concepts in "directions", in the same shape and with the same rules as when composing concepts: purpose, approach, hookStyle, filmingStyle and format from the library; title; angle; why (mention how it differs from the base); 3 hooks each with text and cover; an outline line for every beat of the chosen approach; ruleBreak (usually empty).
+
+ruleSuggestion: empty, unless the steer states a standing preference for all their content rather than this one video (e.g. "stop using questions as hooks", "always name the genre"). Then write it as a short imperative rule. If you can't tell, leave it empty; the app asks the creator.

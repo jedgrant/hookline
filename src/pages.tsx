@@ -263,6 +263,49 @@ function QuickCapture() {
     </form>
   );
 }
+// Variations of one concept, steered by a short note. A note that reads like a
+// standing rule ("never…", "always…") is offered as a style rule, after asking.
+function MoreLikeThis({ index }: { index: number }) {
+  const [open, setOpen] = useState(false);
+  const [steer, setSteer] = useState("");
+  const busy = store().read().UI.busy;
+  if (!open)
+    return (
+      <Button variant="outline" size="sm" className="self-start" onClick={() => setOpen(true)}>
+        <Sparkles />
+        More like this
+      </Button>
+    );
+  return (
+    <form
+      className="flex flex-wrap gap-2 items-end rounded-lg border bg-muted/40 p-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        store().dispatch("iterate", index + "|" + steer.trim());
+        setSteer("");
+        setOpen(false);
+      }}
+    >
+      <div className="flex-1 min-w-56 space-y-1">
+        <Label htmlFor={"steer-" + index}>What should the new versions change? (optional)</Label>
+        <Input
+          id={"steer-" + index}
+          value={steer}
+          maxLength={200}
+          autoFocus
+          onChange={(e) => setSteer(e.target.value)}
+          placeholder="e.g. aim it at beginners, make the hooks more specific, try it as a carousel"
+        />
+      </div>
+      <Button type="submit" size="sm" disabled={!!busy}>
+        {busy === "iterate" ? "Thinking…" : "Make 3 variations"}
+      </Button>
+      <Button type="button" size="sm" variant="ghost" onClick={() => setOpen(false)}>
+        Cancel
+      </Button>
+    </form>
+  );
+}
 export function NewVideo({ state }: PageProps) {
   const { s, UI } = state,
     { helpers: h } = store();
@@ -333,8 +376,9 @@ export function NewVideo({ state }: PageProps) {
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div className="space-y-1 min-w-0">
                       <p className="text-xs font-semibold text-primary">
-                        Concept {i + 1}
+                        {d.variantOf ? "Variation of “" + d.variantOf + "”" : "Concept " + (i + 1)}
                         {d.recommended ? " · Recommended" : ""}
+                        {d.steer ? <span className="font-normal text-muted-foreground"> · “{d.steer}”</span> : null}
                       </p>
                       <h3 className="text-lg font-semibold leading-snug">{d.title}</h3>
                       {d.angle && <p className="leading-snug">{d.angle}</p>}
@@ -371,6 +415,11 @@ export function NewVideo({ state }: PageProps) {
                           >
                             {x.style && <span className="block text-xs font-medium text-primary">{x.style}</span>}
                             <span className="block leading-snug">“{x.text}”</span>
+                            {x.cover && x.cover !== x.text && (
+                              <span className="block text-xs text-muted-foreground mt-0.5">
+                                Cover text: <span className="font-semibold text-foreground">{x.cover}</span>
+                              </span>
+                            )}
                           </button>
                         ))}
                       </div>
@@ -394,6 +443,11 @@ export function NewVideo({ state }: PageProps) {
                     </div>
                   </div>
                   {d.why && <p className="muted leading-snug">Why this works: {d.why}</p>}
+                  {d.ruleBreak && (
+                    <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm leading-snug">
+                      <span className="font-semibold">Breaks one of your rules on purpose:</span> {d.ruleBreak}
+                    </p>
+                  )}
                   <div className="row">
                     <Action act="useDirection" id={i} variant={d.recommended ? "default" : "outline"} icon={ArrowRight}>
                       Start with this concept
@@ -402,6 +456,7 @@ export function NewVideo({ state }: PageProps) {
                       Not for me
                     </Action>
                   </div>
+                  <MoreLikeThis index={i} />
                 </Section>
               );
             })}
@@ -1035,15 +1090,42 @@ export function Team({ state }: PageProps) {
   );
 }
 
+// Edited as free text, saved as a list when the field loses focus (so new lines aren't dropped mid-typing).
+function RulesField({ rules }: { rules: string[] }) {
+  const [text, setText] = useState(rules.join("\n"));
+  const saved = rules.join("\n");
+  const [last, setLast] = useState(saved);
+  if (saved !== last) {
+    setLast(saved);
+    setText(saved);
+  }
+  return (
+    <div className="space-y-2">
+      <Label htmlFor="style-rules">Your style rules</Label>
+      <Textarea
+        id="style-rules"
+        rows={Math.max(3, rules.length + 1)}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onBlur={() => store().setField("prefs.rules", text)}
+        placeholder="One rule per line, e.g. Every hook names the topic. No questions as hooks."
+      />
+    </div>
+  );
+}
 // What Hookline has learned. Visible and editable, so a person stays in control.
 function Taste({ state }: PageProps) {
   const p = state.s.prefs;
-  const summary = store().assist.prefsSummary(p, 2000);
+  const summary = store().assist.prefsSummary({ ...(p || store().assist.emptyPrefs()), rules: [] }, 2000);
   return (
     <Section
       title="What Hookline has learned"
       description="Your choices nudge which approaches, hook styles and shots come first. Claude gets this short summary too."
     >
+      <RulesField rules={p?.rules || []} />
+      <p className="text-xs text-muted-foreground -mt-2">
+        Claude follows these on every suggestion, and only breaks one when it's confident that helps your growth, and it tells you when it does. When your feedback sounds like a rule, Hookline asks before adding it here. Up to 12.
+      </p>
       <p className="whitespace-pre-line text-sm text-muted-foreground">
         {summary || "Nothing yet. Pick a few directions, hooks and shots and this fills in."}
       </p>

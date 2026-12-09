@@ -619,6 +619,12 @@ function applyField(el: { dataset: { field: string }; value: string }) {
   if (root === "prefs") {
     s.prefs ??= A.emptyPrefs();
     if (a === "likes" || a === "dislikes") s.prefs[a] = val.slice(0, 600);
+    if (a === "rules")
+      s.prefs.rules = val
+        .split("\n")
+        .map((r) => r.trim().slice(0, 140))
+        .filter(Boolean)
+        .slice(0, 12);
     return;
   }
   if (root === "analogy") {
@@ -762,6 +768,7 @@ function auditLine(v: Video | Idea) {
 // whitelisted kinds below, whether they came from Claude or the built-in rules.
 const consultFields = ["v.audience", "v.takeaway", "v.hook", "v.title"];
 const consultActs = ["draftScript", "planShots", "draftCaption", "scheduleAll", "acceptAll"];
+const reasonsChips = ["Not my style", "Wrong for this audience", "Done it before", "Too generic"];
 const tasteKinds: Record<string, string> = { approach: "approach", format: "format", hookStyle: "hookStyle", filming: "filming", purpose: "purpose" };
 let consultFollowUp = "";
 function consultPage() {
@@ -937,7 +944,10 @@ async function consultRun(question: string) {
       text: m.text.slice(0, 300),
       ...(m.recs ? { recs: m.recs.map((r) => ({ label: r.label.slice(0, 80), status: r.status, ...(r.reason ? { reason: r.reason } : {}) })) } : {}),
     }));
-  if (question) pushConsult(consultLogFor(key, vid), { role: "user", text: question.slice(0, 500), page });
+  if (question) {
+    pushConsult(consultLogFor(key, vid), { role: "user", text: question.slice(0, 500), page });
+    proposeRule(A.ruleFrom(question), "your message to the consultant");
+  }
   UI.consultInput = "";
   const local = () => {
     const out = A.consultLocal(page, s, v);
@@ -996,6 +1006,7 @@ async function consultRun(question: string) {
     const target = vid ? s.videos.find((x) => x.id === vid) : undefined;
     const recs = (Array.isArray(out.recs) ? out.recs : []).filter((r) => validRec(r, target)) as Omit<ConsultRec, "id" | "status">[];
     if (typeof out.reply !== "string" || !out.reply.trim()) throw Error("Empty reply");
+    if (typeof out.ruleSuggestion === "string" && out.ruleSuggestion.trim()) proposeRule(out.ruleSuggestion, "your message to the consultant");
     finish(out.reply.slice(0, 1200), recs, "Claude");
   } catch (error) {
     logError("assist:consult", error);
@@ -1144,6 +1155,8 @@ function actions(act: string, id: string) {
       item.angle = UI.about.trim();
       item.approach = d.approach;
       item.hook = d.hook;
+      const chosenHook = d.hooks?.[d.pick || 0];
+      if (chosenHook?.cover) item.cover = chosenHook.cover;
       item.purpose = d.purpose || "";
       item.hookStyle = d.hookStyle || "";
       item.filmingStyle = d.filmingStyle || "";
@@ -1349,6 +1362,25 @@ function actions(act: string, id: string) {
     case "contentFormat":
       if (setFormat(v, id)) taste("format", id);
       break;
+    case "iterateLocal": {
+      const base = UI.directions[Number(id.split("|")[0])];
+      if (!base) break;
+      const steer = id.split("|").slice(1).join("|");
+      if (steer.trim()) proposeRule(A.ruleFrom(steer), "your note on a concept");
+      insertVariations(id, A.variations(base, UI.about, s.goal, steer.trim()));
+      break;
+    }
+    case "ruleAdd": {
+      const text = (id || UI.ruleAsk?.text || "").trim().slice(0, 140);
+      UI.ruleAsk = undefined;
+      if (!text) break;
+      s.prefs ??= A.emptyPrefs();
+      s.prefs.rules = [...(s.prefs.rules || []).filter((r) => r.toLowerCase() !== text.toLowerCase()), text].slice(-12);
+      break;
+    }
+    case "ruleDismiss":
+      UI.ruleAsk = undefined;
+      break;
     case "conceptHook": {
       const [i, j] = id.split("|").map(Number);
       const d = UI.directions[i];
@@ -1389,6 +1421,7 @@ function actions(act: string, id: string) {
         s.prefs ??= A.emptyPrefs();
         const line = ("Passed on " + rec.label.slice(0, 50) + ": " + why).slice(0, 100);
         s.prefs.reasons = [...(s.prefs.reasons || []).filter((x) => x !== line), line].slice(-8);
+        if (!reasonsChips.includes(why)) proposeRule(A.ruleFrom(why), "why you passed on a suggestion");
       }
       break;
     }
@@ -1466,6 +1499,7 @@ function actions(act: string, id: string) {
       }
       break;
     case "rehook": {
+      if (v.steer) proposeRule(A.ruleFrom(v.steer), "your hook steer");
       v.generation = (v.generation || 0) + 1;
       setHookChoices(v);
       log(v, "Hooks", v.options || []);
@@ -1664,6 +1698,8 @@ const actionMessages: Record<string, string> = {
   shotDone: "Shot checklist updated.",
   subs: "Subtitle status updated.",
   restore: "Suggestion restored.",
+  ruleAdd: "Added to your style rules.",
+  iterateLocal: "Three variations are ready.",
   consultAccept: "Applied.",
   contentFormat: "Format updated.",
 };
@@ -1675,8 +1711,67 @@ const claudeActions: Record<string, string> = {
   draftCaption: "draftCaptionLocal",
   suggestHooks: "rehook",
   planShots: "planShotsLocal",
+  iterate: "iterateLocal",
   askReview: "",
 };
+// Claude's concepts, checked against the library. Built-in hooks fill any gap so every concept has three.
+function cleanDirections(raw: Direction[]): Direction[] {
+  const L = HooklineLibrary;
+  return raw
+    .filter((d) => d && WorkspaceSeed.approaches[d.approach] && (d.hook || d.hooks?.length) && d.title)
+    .slice(0, 3)
+    .map((d) => {
+      const a = WorkspaceSeed.approaches[d.approach];
+      const lines = Array.isArray(d.outline) ? d.outline : [];
+      const given = (Array.isArray(d.hooks) ? d.hooks : [])
+        .filter((x) => x && typeof x.text === "string" && x.text.trim())
+        .map((x) => ({
+          style: L.hookStyles[x.style] ? x.style : "",
+          text: x.text.trim().slice(0, 200),
+          cover: typeof x.cover === "string" && x.cover.trim() ? x.cover.trim().slice(0, 60) : "",
+        }));
+      const hooks = [...(given.length ? given : [{ style: d.hookStyle || "", text: d.hook, cover: "" }])];
+      for (const extra of A.conceptHooks(d.approach, d.hookStyle || "", d.title, 5))
+        if (hooks.length < 3 && !hooks.some((x) => x.text === extra.text)) hooks.push(extra);
+      const out: Direction = {
+        title: String(d.title).slice(0, 100),
+        angle: typeof d.angle === "string" ? d.angle : "",
+        why: typeof d.why === "string" ? d.why : "",
+        approach: d.approach,
+        format: L.formats[d.format || ""] ? d.format : A.formatsFor(d.approach)[0],
+        hooks: hooks.slice(0, 3),
+        hook: hooks[0].text,
+        pick: 0,
+        purpose: L.purposes[d.purpose || ""] ? d.purpose : a.purposes[0],
+        hookStyle: hooks[0].style || (L.hookStyles[d.hookStyle || ""] ? d.hookStyle : a.hookStyles[0]),
+        filmingStyle: L.filmingStyles[d.filmingStyle || ""] ? d.filmingStyle : a.filming[0],
+        beats: a.beats,
+        outline: a.beats.map((label, n) => ({ label, line: typeof lines[n]?.line === "string" ? lines[n].line : "" })),
+      };
+      // Every hook has cover text; the style's built-in writer fills a missing one.
+      for (const h of hooks) if (!h.cover) h.cover = (L.hookStyles[h.style] || L.hookStyles["Bold claim"]).cover(d.title);
+      if (typeof d.ruleBreak === "string" && d.ruleBreak.trim()) out.ruleBreak = d.ruleBreak.trim().slice(0, 240);
+      return out;
+    });
+}
+// Variations go right after the concept they came from. The list stays short.
+function insertVariations(id: string, list: Direction[]) {
+  const [i, ...rest] = id.split("|");
+  const base = UI.directions[Number(i)];
+  if (!base) return;
+  const steer = rest.join("|").trim().slice(0, 200);
+  const marked = list.map((d) => ({ ...d, variantOf: base.title, ...(steer ? { steer } : {}) }));
+  UI.directions.splice(Number(i) + 1, 0, ...marked);
+  UI.directions = UI.directions.slice(0, 12);
+}
+// Ask before a piece of feedback becomes a standing rule.
+function proposeRule(text: string, from: string) {
+  const rule = (text || "").trim().slice(0, 140);
+  if (!rule) return;
+  const have = (s.prefs?.rules || []).map((r) => r.toLowerCase());
+  if (have.includes(rule.toLowerCase())) return;
+  UI.ruleAsk = { text: rule, from };
+}
 function canAskClaude() {
   return !!(cloud?.assist && UI.sample);
 }
@@ -1737,8 +1832,22 @@ async function claudeAction(act: string, id: string) {
     return;
   }
   const session = cloud!;
+  const base = act === "iterate" ? UI.directions[Number(id.split("|")[0])] : undefined;
+  const steer = act === "iterate" ? id.split("|").slice(1).join("|").trim() : "";
+  if (act === "iterate" && steer) proposeRule(A.ruleFrom(steer), "your note on a concept");
+  if (act === "suggestHooks" && v?.steer) proposeRule(A.ruleFrom(v.steer), "your hook steer");
   const input =
-    act === "directions"
+    act === "iterate"
+      ? {
+          about: UI.about,
+          goal: s.goal,
+          base: base && { title: base.title, angle: base.angle, format: base.format, purpose: base.purpose, approach: base.approach, hooks: base.hooks, outline: base.outline },
+          steer,
+          library: { ...libraryBrief(), formats: Object.fromEntries(Object.entries(HooklineLibrary.formats).map(([k, f]) => [k, f.description])) },
+          voice: WorkspaceSeed.voice,
+          prefs: A.prefsSummary(),
+        }
+      : act === "directions"
       ? {
           about: UI.about,
           goal: s.goal,
@@ -1780,40 +1889,13 @@ async function claudeAction(act: string, id: string) {
     if (assistCache.size > 30) assistCache.delete(assistCache.keys().next().value!);
     if (cloud !== session) return;
     const target = act === "directions" ? null : video();
-    if (act === "directions" && Array.isArray(out.directions) && out.directions.length) {
-      const L = HooklineLibrary;
-      UI.directions = (out.directions as Direction[])
-        .filter((d) => WorkspaceSeed.approaches[d.approach] && (d.hook || d.hooks?.length) && d.title)
-        .slice(0, 3)
-        .map((d, i) => {
-          const beats = WorkspaceSeed.approaches[d.approach].beats;
-          const lines = Array.isArray(d.outline) ? d.outline : [];
-          // Three hook concepts; built-in ones fill any gap so every concept has three.
-          const given = (Array.isArray(d.hooks) ? d.hooks : [])
-            .filter((x) => x && typeof x.text === "string" && x.text.trim())
-            .map((x) => ({ style: L.hookStyles[x.style] ? x.style : "", text: x.text.trim() }));
-          const hooks = [...(given.length ? given : [{ style: d.hookStyle || "", text: d.hook }])];
-          for (const extra of A.conceptHooks(d.approach, d.hookStyle || "", d.title, 5))
-            if (hooks.length < 3 && !hooks.some((x) => x.text === extra.text)) hooks.push(extra);
-          return {
-            ...d,
-            format: L.formats[d.format || ""] ? d.format : A.formatsFor(d.approach)[0],
-            hooks: hooks.slice(0, 3),
-            hook: hooks[0].text,
-            pick: 0,
-            purpose: L.purposes[d.purpose || ""] ? d.purpose : WorkspaceSeed.approaches[d.approach].purposes[0],
-            hookStyle: L.hookStyles[d.hookStyle || ""] ? d.hookStyle : WorkspaceSeed.approaches[d.approach].hookStyles[0],
-            filmingStyle: L.filmingStyles[d.filmingStyle || ""] ? d.filmingStyle : WorkspaceSeed.approaches[d.approach].filming[0],
-            beats,
-            outline: beats.map((label, n) => ({
-              label,
-              line: typeof lines[n]?.line === "string" ? lines[n].line : "",
-            })),
-            recommended: i === 0,
-          };
-        });
+    if ((act === "directions" || act === "iterate") && Array.isArray(out.directions) && out.directions.length) {
+      const list = cleanDirections(out.directions as Direction[]);
+      if (!list.length) throw Error("No usable directions");
+      if (act === "directions") UI.directions = list.map((d, i) => ({ ...d, recommended: i === 0 }));
+      else insertVariations(id, list);
       UI.directionSource = "Claude";
-      if (!UI.directions.length) throw Error("No usable directions");
+      if (typeof out.ruleSuggestion === "string" && out.ruleSuggestion.trim()) proposeRule(out.ruleSuggestion, act === "iterate" ? "your note on a concept" : "your description");
     } else if (act === "planShots" && target && Array.isArray(out.shots)) {
       const plan = out.shots as { shot?: string; direction?: string; reason?: string }[];
       if (!plan.length || plan.some((p) => !p || !HooklineLibrary.shots[p.shot || ""])) throw Error("Unknown shot");

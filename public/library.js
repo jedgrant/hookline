@@ -24,51 +24,64 @@ const HooklineLibrary = (() => {
       goals: ["Follows", "Comments"]
     }
   };
+  const short = (t) => {
+    const w = t.replace(/[.!?…]+$/, "").split(/\s+/);
+    return cap(w.length > 6 ? w.slice(0, 6).join(" ") : w.join(" "));
+  };
   const hookStyles = {
     Question: {
       description: "Ask the question viewers already wonder about.",
       example: "Why do most outlines fall apart by chapter three?",
-      write: (t) => `Ever wondered about this? ${cap(t)}.`
+      write: (t) => `Why ${low(t)}?`,
+      cover: (t) => `${short(t)}?`
     },
     "Bold claim": {
       description: "Say the thing most people won't, then back it up.",
       example: "Writing every day is overrated.",
-      write: (t) => `Unpopular opinion: ${low(t)}.`
+      write: (t) => `Unpopular opinion: ${low(t)}.`,
+      cover: (t) => `${short(t)}.`
     },
     "Recognizable moment": {
       description: "Open on a moment viewers instantly recognize from their own life.",
       example: "That moment you reread yesterday's pages and cringe.",
-      write: (t) => `You know that moment? ${cap(t)}.`
+      write: (t) => `${cap(t)}. Sound familiar?`,
+      cover: (t) => `That moment: ${low(short(t))}`
     },
     "Mid-thought": {
       description: "Drop in mid-action or mid-sentence. No intro, no hello.",
       example: "\u2026so I deleted the whole chapter.",
-      write: (t) => `Okay, so ${low(t)}. Here's why.`
+      write: (t) => `\u2026which is exactly why ${low(t)}.`,
+      cover: (t) => `${short(t)}\u2026`
     },
     "Result first": {
       description: "Show or say the end result, then rewind to how.",
       example: "This page took me 5 minutes. Here's the method.",
-      write: (t) => `Here's the result first: ${low(t)}. Now how I got there.`
+      write: (t) => `The result: ${low(t)}. Here's the method.`,
+      cover: (t) => `Result: ${low(short(t))}`
     },
     Secret: {
       description: "Promise the thing nobody tells you.",
       example: "Nobody tells you the first draft is supposed to be bad.",
-      write: (t) => `Nobody tells you this: ${low(t)}.`
+      write: (t) => `What nobody tells you: ${low(t)}.`,
+      cover: (t) => `Nobody says it: ${low(short(t))}`
     },
     "List promise": {
       description: "Promise a short, specific list so viewers stay for all of it.",
       example: "3 questions to ask before you outline.",
-      write: (t) => `3 things I wish I knew sooner: ${low(t)}.`
+      write: (t) => `3 things about ${low(t)} I wish I knew sooner.`,
+      cover: (t) => `3 truths: ${low(short(t))}`
     },
     Problem: {
       description: "Name a pain the viewer already feels.",
       example: "Your middle chapters drag and you don't know why.",
-      write: (t) => `Stuck on this? ${cap(t)}.`
+      write: (t) => `If ${low(t)}, this is for you.`,
+      cover: (t) => `${short(t)}?`
     },
     "Personal confession": {
       description: "Admit something real about yourself.",
       example: "I quit my novel three times before this worked.",
-      write: (t) => `I learned this the hard way: ${low(t)}.`
+      write: (t) => `I learned the hard way that ${low(t)}.`,
+      cover: (t) => `My mistake: ${low(short(t))}`
     }
   };
   const formats = {

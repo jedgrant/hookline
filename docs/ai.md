@@ -22,6 +22,14 @@ Every Claude action maps to a built-in action (`claudeActions` in `src/core/cont
 | `askReview` | built-in plan check stays visible | Plan feedback (no button since the consultant; kept for later use) |
 | `consult` | `consultLocal` | The consultant panel: a short reply plus up to 4 one-tap recommendations for the current page |
 
+## Style rules and feedback
+
+- Writing rules for every prompt live in `functions/prompts/system.txt`: no filler, every hook and cover text names the topic, concrete over abstract. The built-in plan check flags a hook that shares no content word with the topic (`vagueHook`).
+- Every hook concept has `text` (spoken or first line) and `cover` (on-screen cover text, 6 words or fewer, same idea). Built-in hook styles each have a `cover()` writer.
+- `s.prefs.rules` (max 12 × 140 chars) are the creator's confirmed style rules, editable in Account, sent first in `prefsSummary()`. Feedback anywhere (concept "More like this" notes, hook steer, consultant messages, free-text pass reasons) is checked by `ruleFrom()` (built-in, words like never/always/stop/avoid) and by Claude's `ruleSuggestion`; a match shows "Should this be a rule for all your content?" with Add as a rule / Just this time. Nothing becomes a rule without a yes.
+- Claude may break a rule rarely when it's confident that clearly helps growth; it must say which and why in `ruleBreak`, shown on the concept in amber.
+- `iterate` kind (7,000 max tokens, same schema as `directions`, fallback `iterateLocal` → `variations()`): 3 variations of one concept, inserted under it, guided by an optional note.
+
 ## Consultant
 
 A right-hand panel on every page (`src/components/consultant.tsx`). It knows the page, the open video (format, step, readiness checks) and the pipeline (`progressBrief()`), and shows recommendations the person can **Use** or say **Not this** to. After "Not this" it asks why with chips (Not my style, Wrong for this audience, Done it before, Too generic) or a few words; the answer is optional.

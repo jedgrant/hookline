@@ -51,7 +51,8 @@ const MAX_TOKENS = {
   draftScript: 4e3,
   suggestHooks: 2500,
   draftCaption: 2e3,
-  consult: 3e3
+  consult: 3e3,
+  iterate: 7e3
 };
 const limits = {
   perMinute: Number(process.env.USER_REQUESTS_PER_MINUTE || 6),
@@ -72,6 +73,7 @@ const obj = (properties) => ({
 const status = { type: "string", enum: ["good", "warn", "todo"] };
 const schemas = {
   directions: obj({
+    ruleSuggestion: str,
     directions: {
       type: "array",
       items: obj({
@@ -82,7 +84,8 @@ const schemas = {
         format: str,
         title: str,
         angle: str,
-        hooks: { type: "array", items: obj({ style: str, text: str }) },
+        hooks: { type: "array", items: obj({ style: str, text: str, cover: str }) },
+        ruleBreak: str,
         why: str,
         outline: { type: "array", items: obj({ label: str, line: str }) }
       })
@@ -113,8 +116,10 @@ const schemas = {
   }),
   draftScript: obj({ lines: strs, screens: strs }),
   draftCaption: obj({ caption: str, cover: str }),
+  iterate: {},
   consult: obj({
     reply: str,
+    ruleSuggestion: str,
     recs: {
       type: "array",
       items: obj({
@@ -127,6 +132,7 @@ const schemas = {
     }
   })
 };
+schemas.iterate = schemas.directions;
 const record = (value) => !!value && typeof value === "object" && !Array.isArray(value);
 const assist = (0, import_https.onCall)(
   { secrets: [apiKey], maxInstances: 3, timeoutSeconds: 90 },

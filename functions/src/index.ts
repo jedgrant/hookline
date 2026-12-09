@@ -25,6 +25,7 @@ const MAX_TOKENS: Record<string, number> = {
   suggestHooks: 2500,
   draftCaption: 2000,
   consult: 3000,
+  iterate: 7000,
 };
 const limits = {
   perMinute: Number(process.env.USER_REQUESTS_PER_MINUTE || 6),
@@ -46,6 +47,7 @@ const obj = (properties: Record<string, unknown>) => ({
 const status = { type: "string", enum: ["good", "warn", "todo"] };
 const schemas: Record<string, Record<string, unknown>> = {
   directions: obj({
+    ruleSuggestion: str,
     directions: {
       type: "array",
       items: obj({
@@ -56,7 +58,8 @@ const schemas: Record<string, Record<string, unknown>> = {
         format: str,
         title: str,
         angle: str,
-        hooks: { type: "array", items: obj({ style: str, text: str }) },
+        hooks: { type: "array", items: obj({ style: str, text: str, cover: str }) },
+        ruleBreak: str,
         why: str,
         outline: { type: "array", items: obj({ label: str, line: str }) },
       }),
@@ -87,8 +90,10 @@ const schemas: Record<string, Record<string, unknown>> = {
   }),
   draftScript: obj({ lines: strs, screens: strs }),
   draftCaption: obj({ caption: str, cover: str }),
+  iterate: {} as Record<string, unknown>,
   consult: obj({
     reply: str,
+    ruleSuggestion: str,
     recs: {
       type: "array",
       items: obj({
@@ -101,6 +106,8 @@ const schemas: Record<string, Record<string, unknown>> = {
     },
   }),
 };
+// Variations of one concept use the same shape as directions.
+schemas.iterate = schemas.directions;
 const record = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === "object" && !Array.isArray(value);
 export const assist = onCall<unknown>(

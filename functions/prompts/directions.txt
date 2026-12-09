@@ -10,7 +10,12 @@ Compose each concept from four choices, using only names from the library:
 For each concept also write:
 - title: a working title under 60 characters.
 - angle: one sentence naming the specific, non-obvious point of view. Not the topic restated: the tension, the surprising claim, or the specific moment the video is built around.
-- hooks: exactly 3 hook concepts, each in a different style from library.hookStyles, the first in the chosen hookStyle. Each text is an opening line under 14 words (for a carousel, the cover slide line; for a text post, the first line). Make them genuinely different angles in, not rewordings.
+- hooks: exactly 3 hook concepts, each in a different style from library.hookStyles, the first in the chosen hookStyle. Each has:
+  - text: the spoken or written opening line, under 14 words (for a text post, the first line).
+  - cover: the on-screen cover text (for a carousel, the cover slide headline), 6 words or fewer. It may differ from the text but must carry the same idea and name the topic, so the two work together.
+  Make the three genuinely different ways in, not rewordings.
+- ruleBreak: empty, unless this concept deliberately breaks one of the creator's style rules or the writing rules because you're confident that gives a clearly better result for growing their brand or business. Then say which rule and why, in one sentence. Do this rarely.
+Also return ruleSuggestion: empty, unless the creator's description states a standing preference for all their content (e.g. "never use emojis"); then a short imperative rule.
 - why: one or two sentences on why this combination fits this idea, this audience and the goal.
 - outline: one entry per beat of the chosen approach, in order, using the approach's beat names as labels. Each line is what the creator says or shows in that beat (a slide's text for a carousel, a paragraph's point for a text post), concrete and specific to the topic, under 25 words. The first beat follows the first hook. Use [your example] where a personal detail is needed rather than inventing one.
 

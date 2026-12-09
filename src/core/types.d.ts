@@ -41,8 +41,11 @@ declare global {
     angle?: string;
     outline?: { label: string; line: string }[];
     format?: string;
-    hooks?: { style: string; text: string }[]; // 3 hook concepts; hook = hooks[pick]
+    hooks?: { style: string; text: string; cover?: string }[]; // 3 hook concepts with cover text; hook = hooks[pick]
     pick?: number;
+    variantOf?: string; // title of the concept this is a variation of
+    steer?: string; // the note that guided the variation
+    ruleBreak?: string; // which style rule this concept breaks on purpose, and why
   }
   // What Hookline has learned about the creator's taste. Counters only, bounded in size,
   // so the summary sent to Claude stays a few hundred characters.
@@ -52,6 +55,7 @@ declare global {
     dislikes: string;
     hooks: string[]; // last few hooks the creator chose, for voice
     reasons?: string[]; // last few "why I passed" notes, short
+    rules?: string[]; // the creator's confirmed style rules, max 12 × 140 chars
   }
   interface ConsultRec {
     id: string;
@@ -82,6 +86,7 @@ declare global {
     description: string;
     example: string;
     write: (topic: string) => string;
+    cover: (topic: string) => string; // matching on-screen cover text, 6 words or fewer
   }
   interface LibraryFormat {
     description: string;
@@ -338,6 +343,7 @@ declare global {
     consultLog: Record<string, ConsultMessage[]>;
     consultInput: string;
     consultOpen: boolean;
+    ruleAsk?: { text: string; from: string };
   }
   type AppState = ReturnType<typeof hooklineStore.read>;
   interface PageProps {
