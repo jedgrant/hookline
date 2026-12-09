@@ -283,6 +283,23 @@ export function NewVideo({ state }: PageProps) {
               onChange={(e) => store().setField("ui.about", e.target.value)}
             />
           </div>
+          <div className="space-y-1">
+            <p className="text-xs text-muted-foreground">Kind of video (optional). Leave it open to get three different kinds.</p>
+            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Kind of video">
+              {Object.entries(store().library.purposes).map(([name, p]) => (
+                <Button
+                  key={name}
+                  size="sm"
+                  title={p.leaves}
+                  variant={UI.purpose === name ? "default" : "outline"}
+                  aria-pressed={UI.purpose === name}
+                  onClick={() => store().dispatch("purposeFilter", name)}
+                >
+                  {name}
+                </Button>
+              ))}
+            </div>
+          </div>
           <div className="grid gap-3 sm:grid-cols-[200px_1fr] items-end">
             <Choice label="Goal" path="s.goal" value={s.goal} options={goals} />
             <div className="row sm:justify-end">
@@ -308,7 +325,7 @@ export function NewVideo({ state }: PageProps) {
                 {UI.directionSource === "Claude"
                   ? "Suggested by Claude"
                   : "Built-in suggestions"}{" "}
-                · each sets the approach, hook and outline
+                · each sets the kind, approach, hook, filming style and a beat plan
               </p>
             </div>
             <div className="cards">
@@ -317,17 +334,40 @@ export function NewVideo({ state }: PageProps) {
                   key={d.approach + i}
                   className={d.recommended ? "border-primary border-2" : ""}
                 >
-                  <div className="flex items-center justify-between">
-                    <Tag>{d.approach}</Tag>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="flex flex-wrap gap-1">
+                      {d.purpose && <Tag>{d.purpose}</Tag>}
+                      <Tag>{d.approach}</Tag>
+                    </span>
                     {d.recommended && (
                       <span className="text-xs font-semibold text-primary">Recommended</span>
                     )}
                   </div>
                   <div className="space-y-1">
                     <p className="text-base font-semibold leading-snug">“{d.hook}”</p>
+                    {d.angle && <p className="leading-snug">{d.angle}</p>}
                     <p className="muted leading-snug">{d.why}</p>
                   </div>
-                  <p className="text-xs text-muted-foreground">{d.beats.join(" → ")}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {[d.hookStyle && "Hook: " + d.hookStyle, d.filmingStyle && "Film: " + d.filmingStyle].filter(Boolean).join(" · ")}
+                  </p>
+                  {d.outline && d.outline.length > 0 ? (
+                    <details>
+                      <summary className="text-xs text-muted-foreground cursor-pointer">
+                        Beat plan · {d.beats.join(" → ")}
+                      </summary>
+                      <ol className="mt-2 space-y-1 text-sm">
+                        {d.outline.map((o, n) => (
+                          <li key={n} className="leading-snug">
+                            <span className="font-medium">{o.label}:</span>{" "}
+                            <span className="text-muted-foreground">{o.line}</span>
+                          </li>
+                        ))}
+                      </ol>
+                    </details>
+                  ) : (
+                    <p className="text-xs text-muted-foreground">{d.beats.join(" → ")}</p>
+                  )}
                   <Action
                     act="useDirection"
                     id={i}

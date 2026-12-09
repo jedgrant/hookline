@@ -8,14 +8,18 @@ const HooklineAssist = (() => {
     typeof WorkspaceSeed !== "undefined"
       ? WorkspaceSeed
       : (require("./workspace.js") as typeof WorkspaceSeed);
+  const L =
+    typeof HooklineLibrary !== "undefined"
+      ? HooklineLibrary
+      : (require("./library.js") as typeof HooklineLibrary);
   const goals = ["Saves", "Shares", "Comments", "Follows"];
   // Approaches that tend to serve each goal, best first. Editorial guidance,
   // not a measured ranking.
   const goalFit: Record<string, string[]> = {
-    Saves: ["Checklist", "Drop in", "Educational", "Hot take", "Problem → solution"],
-    Shares: ["Relatable moment", "Hot take", "Myth busting", "Story", "Before → after"],
-    Comments: ["Comparison", "Hot take", "Drop in", "Myth busting", "Experiment"],
-    Follows: ["Story", "Relatable moment", "Behind the scenes", "Experiment", "Educational"],
+    Saves: ["Checklist", "Mistakes to avoid", "Drop in", "Educational", "Result first", "Problem → solution", "Hot take"],
+    Shares: ["Relatable moment", "Hot take", "Myth busting", "Story", "Before → after", "Reaction"],
+    Comments: ["Comparison", "Reply to a comment", "Hot take", "Reaction", "Drop in", "Myth busting", "Experiment"],
+    Follows: ["Story", "Day in the life", "Relatable moment", "Behind the scenes", "Experiment", "Educational"],
   };
   const ctaWords: Record<string, RegExp> = {
     Saves: /\bsave\b/i,
@@ -47,55 +51,150 @@ const HooklineAssist = (() => {
   function firstSentence(t: string) {
     return clean((t.match(/^[^.!?]+/) || [t])[0]);
   }
-  // Colon forms read well whether the topic is a phrase or a full sentence.
-  const hookForms: Record<string, (t: string) => string> = {
-    Educational: (t) => `How it actually works: ${lower(t)}.`,
-    "Hot take": (t) => `Unpopular opinion: ${lower(t)}.`,
-    "Problem \u2192 solution": (t) => `Stuck? Try this: ${lower(t)}.`,
-    Story: (t) => `I learned this the hard way: ${lower(t)}.`,
-    "Before \u2192 after": (t) => `Before and after: ${lower(t)}.`,
-    "Myth busting": (t) => `You've heard the opposite. But ${lower(t)}.`,
-    Checklist: (t) => `Save this checklist: ${lower(t)}.`,
-    Comparison: (t) => `Two ways to see it: ${lower(t)}. Which are you?`,
-    "Behind the scenes": (t) => `Behind the scenes: ${lower(t)}.`,
-    Experiment: (t) => `I tested it for a week: ${lower(t)}.`,
-    "Drop in": (t) => `Okay, so ${lower(t)}. Here's why.`,
-    "Relatable moment": (t) => `You know that moment? ${t.charAt(0).toUpperCase() + t.slice(1)}.`,
-  };
+  const purposeNames = Object.keys(L.purposes);
+  function approachOf(name: string): Approach | undefined {
+    return config.approaches[name];
+  }
+  function purposeOf(v: Pick<Video, "purpose" | "approach">) {
+    return v.purpose || approachOf(v.approach)?.purposes[0] || "";
+  }
   function fitFor(goal: string) {
     return goalFit[goal] || goalFit.Saves;
   }
-  // Three complete starting points for a video from a free-text description.
-  function directions(about: string, goal = "Saves"): Direction[] {
-    const topic = firstSentence(about) || "this idea";
-    return fitFor(goal)
-      .slice(0, 3)
-      .map((approach, i) => {
-        const a = config.approaches[approach];
-        return {
-          approach,
-          title: shorten(topic),
-          hook: (hookForms[approach] || ((t: string) => t + "."))(topic),
-          why: a.bestFor + (i === 0 ? ` A good fit for a ${goal} goal.` : ""),
-          beats: a.beats,
-          recommended: i === 0,
-        };
+  // Every approach, best for the goal first, optionally only those serving a purpose.
+  function ranked(goal: string, purpose = "") {
+    const fit = fitFor(goal);
+    return Object.keys(config.approaches)
+      .filter((n) => !purpose || approachOf(n)!.purposes.includes(purpose))
+      .sort((x, y) => {
+        const ix = fit.indexOf(x), iy = fit.indexOf(y);
+        return (ix < 0 ? 99 : ix) - (iy < 0 ? 99 : iy);
       });
   }
+  function writeHook(style: string, topic: string) {
+    return (L.hookStyles[style] || L.hookStyles["Bold claim"]).write(clean(topic));
+  }
+  // What each beat should do, phrased as a direction the creator can follow or overwrite.
+  function beatLine(label: string, ctx: { topic: string; audience: string; takeaway: string; goal: string; hook: string }) {
+    const t = lower(ctx.topic), who = ctx.audience || "your viewer", k = ctx.takeaway;
+    const lines: Record<string, string> = {
+      hook: ctx.hook,
+      "why it matters": `Say what this costs ${who} right now if they ignore it.`,
+      "what changed": "Show the moment it clicked and what you do differently now.",
+      takeaway: k ? k + "." : "Give one thing they can try today, in one sentence.",
+      direction: `Tell them where this is going: by the end they'll ${k ? "know how to " + lower(k) : "have the answer"}.`,
+      solution: k ? `Solve it: ${lower(k)}. Show it once, step by step.` : "Solve it plainly, with one example on screen.",
+      problem: `Name the exact moment ${who} gets stuck with ${t}.`,
+      cause: "Explain why it happens. One reason, not three.",
+      fix: k ? `The fix: ${lower(k)}.` : "Give the one fix that covers all of it.",
+      "next step": "Give the smallest next step they can take today.",
+      cta: ctaLine[ctx.goal] || ctaLine.Saves,
+      setup: "Set the scene: where you were and what you wanted.",
+      complication: "What went wrong, in one specific detail.",
+      "turning point": "The moment it turned. Show it, don't summarize it.",
+      payoff: "What it led to, and the lesson in one line.",
+      before: "Show the before state as it really was.",
+      change: "Show the one change you made.",
+      after: "Same frame, after the change. Let it sit for a beat.",
+      myth: `State the common belief about ${t} the way people actually say it.`,
+      evidence: "One example that breaks the myth.",
+      "better rule": "Replace it with a rule people can use.",
+      options: "Introduce both options fairly, in one line each.",
+      recommendation: "Say which you'd pick and for whom. No false winner.",
+      context: "Set up what you were making and why.",
+      process: "Show the real process, including the messy part.",
+      decision: "The call you made, and why.",
+      result: "Show the result on screen.",
+      question: "The question you set out to test.",
+      method: "What you did, exactly, so others could repeat it.",
+      lesson: "What it taught you, including the limits.",
+      "how i got there": "Rewind: where you started and the first thing you tried.",
+      steps: "The steps, one line and one shot each.",
+      answer: "Answer the comment directly in the first sentence.",
+      example: "Show one real example on screen.",
+      "next question": "Ask for the next question in the comments.",
+      morning: "Open the day with one honest detail.",
+      work: "Show the work, not just the desk.",
+      moment: "The one moment that mattered today.",
+      reflection: "What you'd tell someone in the same spot.",
+      "my take": "Say plainly where you disagree.",
+      why: "Back it up with one reason from your own experience.",
+      "what i'd do instead": k ? `What you'd do instead: ${lower(k)}.` : "What you'd do instead, as one clear step.",
+      recap: "Recap the list in one breath.",
+    };
+    const key = label.toLowerCase();
+    if (lines[key]) return lines[key];
+    const nth = (w: string) => ({ one: "first", two: "second", three: "third" })[w] || w;
+    let m: RegExpMatchArray | null;
+    if ((m = key.match(/^(first|second|third) lesson$/))) return `The ${m[1]} thing ${who} should know about ${t}, shown on screen.`;
+    if ((m = key.match(/^check (one|two|three)$/))) return `The ${nth(m[1])} yes/no question to ask about ${t}, with a quick example.`;
+    if ((m = key.match(/^mistake (one|two|three)$/))) return `The ${nth(m[1])} mistake people make with ${t}: show it and what it costs.`;
+    if ((m = key.match(/^criterion (one|two)$/))) return `Compare both sides on the ${nth(m[1])} thing ${who} cares about.`;
+    return `${label}: one concrete example about ${t}.`;
+  }
+  // Three complete starting points for a video from a free-text description. Each uses a
+  // different purpose where possible, so the choices differ in kind, not just wording.
+  function directions(about: string, goal = "Saves", purpose = "", audience = "", takeaway = ""): Direction[] {
+    const topic = firstSentence(about) || "this idea";
+    const picks: { approach: string; purpose: string; style: string }[] = [];
+    if (purpose) {
+      const list = ranked(goal, purpose);
+      list.slice(0, 3).forEach((approach, i) => {
+        const a = approachOf(approach)!;
+        picks.push({ approach, purpose, style: a.hookStyles[0] });
+        if (i > 0 && picks.some((p, j) => j < i && p.style === a.hookStyles[0]))
+          picks[i].style = a.hookStyles[1] || a.hookStyles[0];
+      });
+    } else {
+      const used = new Set<string>();
+      for (const approach of ranked(goal)) {
+        const free = approachOf(approach)!.purposes.find((p) => !used.has(p));
+        if (!free) continue;
+        used.add(free);
+        picks.push({ approach, purpose: free, style: approachOf(approach)!.hookStyles[0] });
+        if (picks.length === 3) break;
+      }
+    }
+    return picks.map(({ approach, purpose: p, style }, i) => {
+      const a = approachOf(approach)!;
+      const hook = writeHook(style, topic);
+      const ctx = { topic, audience, takeaway, goal, hook };
+      return {
+        approach,
+        purpose: p,
+        hookStyle: style,
+        filmingStyle: a.filming[0],
+        title: shorten(topic),
+        hook,
+        angle: `${p}: ${L.purposes[p]?.leaves.toLowerCase() || ""}.`,
+        why: a.bestFor + (i === 0 ? ` A good fit for a ${goal} goal.` : ""),
+        beats: a.beats,
+        outline: a.beats.map((label) => ({ label, line: beatLine(label, ctx) })),
+        recommended: i === 0,
+      };
+    });
+  }
   const tension =
-    /\?|\b(not|stop|don't|never|nobody|most people|why|wrong|mistake|secret|actually|instead|but)\b|\d/i;
+    /\?|\b(not|stop|don't|never|nobody|most people|why|wrong|mistake|secret|actually|instead|but|opinion|truth|wish|hard way|result|ever|moment)\b|\d/i;
   function tensionHook(v: Pick<Video, "title" | "hook">) {
     const t = clean(v.title || v.hook || "this");
     return `Most people get this wrong: ${lower(t)}.`;
   }
-  function hookOptions(v: Pick<Video, "title" | "hook" | "approach">) {
+  // One hook per style: the chosen style first, then the approach's best styles, then others.
+  function hookChoices(v: Pick<Video, "title" | "hook" | "approach" | "hookStyle">, count = 4) {
     const t = clean(v.title || "this");
-    return [
-      tensionHook(v),
-      `Nobody tells you this: ${lower(t)}.`,
-      `What changed when I learned this: ${lower(t)}.`,
-      (hookForms[v.approach] || ((x: string) => x + "."))(t),
-    ].filter((h, i, all) => h !== v.hook && all.indexOf(h) === i);
+    const styles = [
+      ...(v.hookStyle ? [v.hookStyle] : []),
+      ...(approachOf(v.approach)?.hookStyles || []),
+      ...Object.keys(L.hookStyles),
+    ].filter((x, i, all) => all.indexOf(x) === i && L.hookStyles[x]);
+    return styles
+      .map((style) => ({ style, text: writeHook(style, t) }))
+      .filter((h) => h.text !== v.hook)
+      .slice(0, count);
+  }
+  function hookOptions(v: Pick<Video, "title" | "hook" | "approach" | "hookStyle">) {
+    return hookChoices(v).map((h) => h.text);
   }
   function report(items: CheckItem[], kind: "plan" | "script"): CheckReport {
     const todo = items.filter((i) => i.status === "todo").length,
@@ -190,7 +289,135 @@ const HooklineAssist = (() => {
         fix: { label: "Use it", field: "v.hook", value: tensionHook(v) },
       });
     else items.push({ id: "hook", status: "good", text: "Hook has tension" });
+    const purposeItem = purposeCheck(v);
+    if (purposeItem) items.push(purposeItem);
     return report(items, "plan");
+  }
+  // One check per purpose: does the plan deliver what this kind of video promises?
+  function purposeCheck(v: Video): CheckItem | null {
+    if (!v.approach) return null;
+    const p = purposeOf(v);
+    const labels = v.beats.map((b) => b.label.toLowerCase()).join("|");
+    const said = v.beats.map((b) => b.say).join(" ");
+    if (p === "Teach")
+      return /\b(try|use|ask|write|cut|add|start|stop|do|make|plan|set|pick|read|keep|swap|change|test)\b/i.test(v.takeaway || "")
+        ? { id: "purpose", status: "good", text: "The takeaway is something people can do" }
+        : {
+            id: "purpose",
+            status: "warn",
+            text: "Teach videos need a takeaway people can act on",
+            detail: "Start the takeaway with a verb: try, cut, ask, write…",
+          };
+    if (p === "Opinion")
+      return /\b(should|shouldn't|overrated|underrated|wrong|stop|never|always|better|worse|instead|not|opinion|truth|myth)\b/i.test(v.hook)
+        ? { id: "purpose", status: "good", text: "The hook takes a clear side" }
+        : {
+            id: "purpose",
+            status: "warn",
+            text: "Opinion videos need a hook that takes a side",
+            fix: { label: "Use a bold claim", field: "v.hook", value: writeHook("Bold claim", v.title || v.hook || "this") },
+          };
+    if (p === "Story")
+      return /turning|complication|changed|moment|reflection|payoff/.test(labels) ||
+        /\b(until|then|realized|that's when|but)\b/i.test(said)
+        ? { id: "purpose", status: "good", text: "The story has a turning point" }
+        : {
+            id: "purpose",
+            status: "warn",
+            text: "Story videos need a turn",
+            detail: "Add the moment something changed, so the lesson lands as a feeling.",
+          };
+    if (p === "Show")
+      return /result|after|payoff|moment/.test(labels) || v.beats.some((b) => b.shot === "E3")
+        ? { id: "purpose", status: "good", text: "There's a visible result" }
+        : {
+            id: "purpose",
+            status: "warn",
+            text: "Show videos need a visible result",
+            detail: "End on what changed, on screen. A before-and-after shot works well.",
+          };
+    return null;
+  }
+  const filmingNoFace = new Set(["Voiceover over footage", "Text on screen"]);
+  // Pick one library shot per beat with plain rules: position, keywords, filming style,
+  // then a variety pass. Claude can do the same with the same ids.
+  function planShots(v: Video): { shot: string; direction: string; reason: string }[] {
+    const fs = v.filmingStyle || approachOf(v.approach)?.filming[0] || "Talking head";
+    const style = L.filmingStyles[fs] || L.filmingStyles["Talking head"];
+    const noFace = filmingNoFace.has(fs);
+    const n = v.beats.length;
+    const pool = L.shotList.filter((s) => !(noFace && s.family === "Subject"));
+    const out: { shot: string; direction: string; reason: string }[] = [];
+    v.beats.forEach((b, i) => {
+      const text = (b.label + " " + b.say + " " + b.screen).toLowerCase();
+      let pick = "", reason = "";
+      if (i === 0) {
+        pick = fs === "Text on screen" ? "D4" : fs === "Voiceover over footage" ? "A4" : fs === "Walk and talk" ? "C4" : "C1";
+        reason = pick === "A4" ? "Hook: an intriguing first frame that explains itself." : "Hook: a strong first frame in the first second.";
+      } else if (i === n - 1 && n > 2) {
+        pick = fs === "Text on screen" ? "D4" : noFace ? (/result|after|payoff/.test(text) ? "E3" : "E1") : fs === "Walk and talk" ? "C4" : "C1";
+        reason = noFace ? "Ending: land on how it feels or what changed." : "Call to action: eye contact for the ask.";
+      } else if (i === 1 && n > 3 && !["Screen recording", "Green screen", "Two characters"].includes(fs)) {
+        pick = fs === "Text on screen" || purposeOf(v) === "Teach" ? "A3" : "A1";
+        reason = "Right after the hook, show where we are.";
+      } else {
+        const scored = pool
+          .map((s) => {
+            const hits = s.keywords.filter((k) => new RegExp("\\b" + k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\b").test(text));
+            const score =
+              hits.length * 2 + (style.shots.includes(s.id) ? 1.5 : 0) +
+              (s.position.includes("middle") || s.position.includes("any") ? 0.5 : 0) +
+              (s.position.includes("payoff") && /result|after|payoff/.test(text) ? 2 : 0);
+            return { s, score, hits };
+          })
+          .sort((x, y) => y.score - x.score);
+        const prev = L.shots[out[i - 1]?.shot];
+        const best = scored.find((x) => !prev || x.s.framing !== prev.framing || x.s.angle !== prev.angle) || scored[0];
+        pick = best.s.id;
+        reason = best.hits.length
+          ? `Matches "${best.hits[0]}" in this beat.`
+          : style.shots.includes(pick)
+            ? `A staple of ${fs.toLowerCase()} videos.`
+            : "Changes framing from the last shot.";
+      }
+      // Never more than ~5 s of talking: swap a run of face shots for an insert.
+      const prevShot = L.shots[out[i - 1]?.shot];
+      if (L.shots[pick]?.family === "Subject" && prevShot?.family === "Subject" && i !== n - 1) {
+        pick = text.match(/page|list|screen|number/) ? "D4" : "D1";
+        reason = "Breaks up talking with an insert.";
+      }
+      out.push({ shot: pick, direction: shotDirection(pick, v, b), reason });
+    });
+    return out;
+  }
+  function shotDirection(id: string, v: Video, b: Beat) {
+    const s = L.shots[id];
+    if (!s) return "";
+    const calm = /calm|quiet|morning|slow|feel/i.test(b.say + b.label);
+    return s.template
+      .replace("[subject]", "you")
+      .replace("[light]", calm ? "soft window light from the side" : "window light at 45°")
+      .replace("[foreground]", "a mug or plant")
+      .replace("[place]", "your workspace")
+      .replace("[background]", "a lamp or shelf")
+      .replace("[surface]", "your desk")
+      .replace("[mood light]", "darker, moodier side light")
+      .replace("[key line]", shorten(b.say || b.label, 40))
+      .replace("[text]", shorten(b.screen || b.say || b.label, 40));
+  }
+  // Sequence review: same framing back to back, or too long on a face.
+  function shotNotes(v: Video): string[] {
+    const notes: string[] = [];
+    let talk = 0;
+    v.beats.forEach((b, i) => {
+      const s = L.shotFor(b.shot), prev = L.shotFor(v.beats[i - 1]?.shot);
+      if (s && prev && s.id !== "F1" && s.framing === prev.framing && s.angle === prev.angle)
+        notes.push(`Beats ${i} and ${i + 1} use the same framing. Change one so the cut doesn't look like a glitch.`);
+      talk = s?.family === "Subject" ? talk + (Number(b.seconds) || 5) : 0;
+      if (talk > 5 && s?.family === "Subject" && prev?.family === "Subject")
+        notes.push(`Beats ${i}–${i + 1} are over 5 s of talking. Cut to an insert or B-roll in between.`);
+    });
+    return notes;
   }
   function scriptCheck(v: Video): CheckReport {
     const items: CheckItem[] = [];
@@ -254,22 +481,28 @@ const HooklineAssist = (() => {
         text: `${review} drafted beat${review > 1 ? "s" : ""} not reviewed yet`,
         fix: { label: "Mark all reviewed", act: "acceptAll" },
       });
+    const noShot = v.beats.filter((b) => !b.shot.trim()).length;
+    if (noShot)
+      items.push({
+        id: "shots",
+        status: "todo",
+        text: `${noShot} beat${noShot > 1 ? "s" : ""} without a shot`,
+        fix: { label: "Suggest shots", act: "planShotsLocal" },
+      });
+    else
+      shotNotes(v).forEach((note, i) =>
+        items.push({ id: "seq-" + i, status: "warn", text: note }),
+      );
     return report(items, "script");
   }
   function beatDrafts(v: Video): { say: string; screen: string }[] {
-    const t = clean(v.title || "this"),
-      take = clean(v.takeaway || "");
+    const t = clean(v.title || "this");
+    const ctx = { topic: t, audience: v.audience || "", takeaway: clean(v.takeaway || ""), goal: v.goal || "Saves", hook: v.hook || t + "." };
     return v.beats.map((b, i) => {
       if (i === 0) return { say: v.hook || t + ".", screen: shorten(v.hook || t, 32) };
-      if (i === v.beats.length - 1)
+      if (i === v.beats.length - 1 && !/takeaway|reflection|fix|lesson|recap|payoff/i.test(b.label))
         return { say: ctaLine[v.goal] || ctaLine.Saves, screen: b.label };
-      const say =
-        i === 1
-          ? `Here's the problem with how most people approach ${lower(t)}.`
-          : take && i === 2
-            ? take + "."
-            : `Show one concrete example of ${lower(t)}.`;
-      return { say, screen: b.label };
+      return { say: beatLine(b.label, ctx), screen: b.label };
     });
   }
   function ideaReady(c: Idea) {
@@ -371,8 +604,15 @@ const HooklineAssist = (() => {
   return {
     goals,
     goalFit,
+    ranked,
+    purposeOf,
     directions,
+    hookChoices,
     hookOptions,
+    writeHook,
+    planShots,
+    shotNotes,
+    beatLine,
     tensionHook,
     planCheck,
     scriptCheck,

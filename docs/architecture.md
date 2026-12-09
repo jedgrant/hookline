@@ -16,6 +16,8 @@ summary: Code map, runtime load order, controller/store pattern and build pipeli
 | `src/components/idea-editor.tsx` | TipTap editor |
 | `src/core/types.d.ts` | All domain types |
 | `src/core/model.ts` | Workflow rules: stages, `phase()`, `nextStep()`, approaches |
+| `src/core/library.ts` | Purposes, hook styles, filming styles, 24 shots, glossary (global `HooklineLibrary`) |
+| `src/components/shot-learn.tsx` | Shot picker, "Learn this shot" panel and glossary dialog |
 | `src/core/assist.ts` | Built-in suggestions and checks (no network) |
 | `src/core/controller.ts` | State, actions, routing, Claude calls with fallback |
 | `src/core/workspace.ts` | Seed config (WritingHabit) and sample content |
@@ -26,7 +28,7 @@ summary: Code map, runtime load order, controller/store pattern and build pipeli
 
 ## Runtime
 
-`public/index.html` loads plain global scripts in order: `workspace.js` → `model.js` → `assist.js` → `workspace-sync.js` → `cloud.js` → `app.js` (controller) → `ui.js` (React bundle from `src/app.tsx`). Bump the `?v=` asset version in `index.html` when shipping.
+`public/index.html` loads plain global scripts in order: `workspace.js` → `library.js` → `model.js` → `assist.js` → `workspace-sync.js` → `cloud.js` → `app.js` (controller) → `ui.js` (React bundle from `src/app.tsx`). Bump the `?v=` asset version in `index.html` when shipping.
 
 The controller exposes `window.HooklineStore`: `read()`, `dispatch(act, id)`, `setField(path, value)`, `helpers`, and `assist`. Every action computes a `WorkspaceSync` diff, which drives persistence, pending writes and contextual Undo. UI components never write Firestore directly.
 

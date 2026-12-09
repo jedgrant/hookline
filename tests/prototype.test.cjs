@@ -87,7 +87,7 @@ test("controller navigates destinations, saves, and reopens a developed concept"
     "Object.defineProperty(globalThis, 'top', {get: () => globalThis, configurable: false})",
     ctx,
   );
-  for (const file of ["workspace", "model", "assist", "workspace-sync", "cloud", "app"])
+  for (const file of ["workspace", "library", "model", "assist", "workspace-sync", "cloud", "app"])
     vm.runInContext(fs.readFileSync("public/" + file + ".js", "utf8"), ctx);
   function run(code) {
     return vm.runInContext(code, ctx);

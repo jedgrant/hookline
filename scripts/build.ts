@@ -3,6 +3,7 @@ import { readFile, writeFile } from "node:fs/promises";
 async function main() {
   for (const [name, destination] of [
     ["workspace", "workspace"],
+    ["library", "library"],
     ["model", "model"],
     ["assist", "assist"],
     ["workspace-sync", "workspace-sync"],

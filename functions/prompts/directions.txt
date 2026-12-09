@@ -1,2 +1,16 @@
-Task: turn the creator's description into exactly 3 distinct ways to make the video.
-Each direction picks one approach from the supplied list, a working title under 60 characters, an opening hook under 14 words that creates tension (a question, contrast, or surprising claim), and one or two sentences on why it fits this idea and the goal. Put the direction you recommend first. Make the three genuinely different, not rewordings.
+Task: turn the creator's description into exactly 3 rich, distinct video concepts, composed from the supplied library.
+
+Compose each concept from four choices, using only names from the library:
+- purpose: one of library.purposes. If the creator chose a purpose, all three use it; otherwise give each concept a different purpose.
+- approach: one of library.approaches whose purposes include that purpose.
+- hookStyle: one of library.hookStyles, preferably one listed for the approach.
+- filmingStyle: one of library.filmingStyles that suits the approach and the creator's likely setup.
+
+For each concept also write:
+- title: a working title under 60 characters.
+- angle: one sentence naming the specific, non-obvious point of view. Not the topic restated: the tension, the surprising claim, or the specific moment the video is built around.
+- hook: the opening line in the chosen hook style, under 14 words, sayable out loud.
+- why: one or two sentences on why this combination fits this idea, this audience and the goal.
+- outline: one entry per beat of the chosen approach, in order, using the approach's beat names as labels. Each line is what the creator says or shows in that beat, concrete and specific to the topic, under 25 words. Use [your example] where a personal detail is needed rather than inventing one.
+
+Avoid generic advice that could apply to any topic. Each concept should make the creator think "I hadn't thought of it that way." Put the one you recommend first.

@@ -35,6 +35,60 @@ declare global {
     why: string;
     beats: string[];
     recommended?: boolean;
+    purpose?: string;
+    hookStyle?: string;
+    filmingStyle?: string;
+    angle?: string;
+    outline?: { label: string; line: string }[];
+  }
+  type ShotFamily = "Establishing" | "Context" | "Subject" | "Detail" | "Reaction" | "Transition";
+  interface LibraryPurpose {
+    leaves: string;
+    description: string;
+    goals: string[];
+  }
+  interface LibraryHookStyle {
+    description: string;
+    example: string;
+    write: (topic: string) => string;
+  }
+  interface LibraryFilmingStyle {
+    description: string;
+    setup: string;
+    shots: string[];
+  }
+  interface LibraryShot {
+    id: string;
+    name: string;
+    family: ShotFamily;
+    framing: string;
+    angle: string;
+    movement: string;
+    position: string[];
+    seconds: string;
+    summary: string;
+    job: string;
+    how: string;
+    example: string;
+    template: string;
+    keywords: string[];
+    mistakes: string[];
+    before: string[];
+    after: string[];
+    terms: string[];
+  }
+  interface LibraryTerm {
+    term: string;
+    meaning: string;
+  }
+  interface Approach {
+    description: string;
+    bestFor: string;
+    example: string;
+    beats: string[];
+    purposes: string[];
+    hookStyles: string[];
+    filming: string[];
   }
   interface NextStep {
     step: Step;
@@ -85,6 +139,9 @@ declare global {
     version: number;
     seconds?: number;
     audio?: string;
+    direction?: string;
+    shotSource?: "manual" | "rules" | "Claude";
+    shotReason?: string;
   }
   interface Delivery {
     slot?: string;
@@ -111,6 +168,11 @@ declare global {
     approach: string;
     hook: string;
     format: string;
+    purpose?: string;
+    hookStyle?: string;
+    filmingStyle?: string;
+    optionStyles?: string[];
+    shotNotes?: string[];
     platforms: string[];
     beats: Beat[];
     captions: Record<string, string>;
@@ -220,6 +282,8 @@ declare global {
     busy: string;
     view: "Board" | "Calendar" | "List";
     showAll: boolean;
+    purpose: string;
+    learn: string;
     skipPick: number;
   }
   type AppState = ReturnType<typeof hooklineStore.read>;

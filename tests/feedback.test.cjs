@@ -30,7 +30,7 @@ function app(session) {
     connectCloud: async () => session,
   });
   const run = (s) => vm.runInContext(s, context);
-  for (const f of ["workspace", "model", "assist", "workspace-sync", "app"])
+  for (const f of ["workspace", "library", "model", "assist", "workspace-sync", "app"])
     run(fs.readFileSync("public/" + f + ".js", "utf8"));
   const click = (act, id = "") =>
     context.window.HooklineStore.dispatch(act, id);

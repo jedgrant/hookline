@@ -20,6 +20,7 @@ import {
   CheckList,
   store,
 } from "./components/shared";
+import { ShotPicker, LearnDialog, shotLabel } from "./components/shot-learn";
 const goals = ["Saves", "Shares", "Comments", "Follows"];
 const steps: { step: Step; hint: string }[] = [
   { step: "Plan", hint: "Idea, approach, hook" },
@@ -48,12 +49,17 @@ function Plan({ v, state }: VideoProps) {
   const { model: M, helpers: h, config, assist: A } = store();
   const [guide, setGuide] = useState<string | null>(null);
   const { UI } = state;
-  const fit = A.goalFit[v.goal] || A.goalFit.Saves;
-  const all = Object.keys(config.approaches).sort((a, b) => a.localeCompare(b));
-  const shown = UI.showAll
-    ? all
-    : [...new Set([...(v.approach && config.approaches[v.approach] ? [v.approach] : []), ...fit.slice(0, 3)])];
-  const options = v.options || A.hookOptions(v);
+  const L = store().library;
+  const fit = A.ranked(v.goal || "Saves", v.purpose || "");
+  const all = UI.showAll ? fit : fit.slice(0, 3);
+  const shown = [...new Set([...(v.approach && config.approaches[v.approach] ? [v.approach] : []), ...all])];
+  const choices = A.hookChoices(v, 4);
+  const options = v.options || choices.map((c) => c.text);
+  const optionStyles = v.options ? v.optionStyles || [] : choices.map((c) => c.style);
+  const styleList = [
+    ...(config.approaches[v.approach]?.hookStyles || []),
+    ...Object.keys(L.hookStyles),
+  ].filter((x, i, list) => list.indexOf(x) === i);
   const analogies = [...state.s.bank, ...state.s.analogies].filter(
     (item) => h.ideaType(item) === "Analogy" && !item.archived,
   );
@@ -98,6 +104,26 @@ function Plan({ v, state }: VideoProps) {
             <h2 className="text-base font-semibold">How you'll tell it</h2>
             <Done when={!!v.approach} />
           </div>
+          <div className="space-y-1">
+            <p className="text-xs text-muted-foreground">What kind of video? Optional, it narrows the list.</p>
+            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Purpose">
+              {Object.entries(L.purposes).map(([name, p]) => (
+                <Tooltip key={name}>
+                  <TooltipTrigger asChild>
+                    <Button
+                      size="sm"
+                      variant={v.purpose === name ? "default" : "outline"}
+                      aria-pressed={v.purpose === name}
+                      onClick={() => store().dispatch("purpose", name)}
+                    >
+                      {name}
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>{p.leaves}</TooltipContent>
+                </Tooltip>
+              ))}
+            </div>
+          </div>
           <div className="flex flex-col gap-2">
             {shown.map((name) => {
               const item = config.approaches[name];
@@ -126,6 +152,7 @@ function Plan({ v, state }: VideoProps) {
                       )}
                     </span>
                     <span className="text-muted-foreground leading-snug block">{item.description}</span>
+                    <span className="text-xs text-muted-foreground block">{item.purposes.join(" · ")}</span>
                     {v.approach === name && (
                       <span className="text-xs text-foreground/80 block mt-1">
                         {(item.beats || []).join(" → ")}
@@ -148,7 +175,7 @@ function Plan({ v, state }: VideoProps) {
             })}
           </div>
           <Action act="showAll" variant="ghost">
-            {UI.showAll ? "Show fewer approaches" : `See all ${all.length} approaches`}
+            {UI.showAll ? "Show fewer approaches" : `See all ${fit.length} ${v.purpose ? v.purpose + " " : ""}approaches`}
           </Action>
         </Section>
         <Section className={focus("hook")}>
@@ -163,6 +190,42 @@ function Plan({ v, state }: VideoProps) {
             type="area"
             placeholder="What will make the right viewer keep watching?"
           />
+          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Hook style">
+            <span className="text-xs text-muted-foreground mr-1">Style</span>
+            {styleList.slice(0, 3).map((name) => (
+              <Tooltip key={name}>
+                <TooltipTrigger asChild>
+                  <Button
+                    size="sm"
+                    variant={v.hookStyle === name ? "default" : "outline"}
+                    aria-pressed={v.hookStyle === name}
+                    onClick={() => store().dispatch("hookStyle", name)}
+                  >
+                    {name}
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>{L.hookStyles[name].description}</TooltipContent>
+              </Tooltip>
+            ))}
+            <Select value={styleList.slice(0, 3).includes(v.hookStyle || "") ? "__more" : v.hookStyle || "__more"} onValueChange={(x) => x !== "__more" && store().dispatch("hookStyle", x)}>
+              <SelectTrigger size="sm" className="h-8 w-auto" aria-label="More hook styles">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__more">More styles…</SelectItem>
+                {styleList.slice(3).map((name) => (
+                  <SelectItem key={name} value={name}>
+                    {name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          {v.hookStyle && L.hookStyles[v.hookStyle] && (
+            <p className="text-xs text-muted-foreground">
+              {L.hookStyles[v.hookStyle].description} Example: “{L.hookStyles[v.hookStyle].example}”
+            </p>
+          )}
           {UI.sample && (
             <>
               <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
@@ -172,7 +235,10 @@ function Plan({ v, state }: VideoProps) {
                 {options.map((t, i) =>
                   t === v.hook ? null : (
                     <div key={t + i} className="flex items-center gap-3 rounded-lg border p-2.5">
-                      <p className="flex-1 leading-snug">{t}</p>
+                      <div className="flex-1 space-y-0">
+                        {optionStyles[i] && <span className="text-xs font-medium text-primary block">{optionStyles[i]}</span>}
+                        <p className="leading-snug">{t}</p>
+                      </div>
                       <Action act="hook" id={i}>
                         Use
                       </Action>
@@ -356,7 +422,10 @@ function Plan({ v, state }: VideoProps) {
 function Make({ v, state }: VideoProps) {
   const { helpers: h, assist: A, config } = store();
   const { UI } = state;
-  const library = [...config.shots, ...(state.s.shots || [])];
+  const L = store().library;
+  const fs = v.filmingStyle || config.approaches[v.approach]?.filming[0] || "";
+  const filming = L.filmingStyles[fs];
+  const unplanned = v.beats.some((b) => !b.shot.trim());
   let time = 0;
   const total = v.beats.reduce((n, b) => n + (Number(b.seconds) || 5), 0);
   const target = 30;
@@ -383,6 +452,40 @@ function Make({ v, state }: VideoProps) {
             </span>
           </div>
         </div>
+        <Section className="py-4 [&>[data-slot=card-content]]:space-y-2">
+          <div className="grid gap-3 sm:grid-cols-[minmax(0,14rem)_1fr] items-end">
+            <div className="space-y-2">
+              <Label htmlFor="filming-style">Filming style</Label>
+              <Select value={fs || "__none"} onValueChange={(x) => x !== "__none" && store().dispatch("filmingStyle", x)}>
+                <SelectTrigger id="filming-style" className="w-full bg-card">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {!fs && <SelectItem value="__none">Choose…</SelectItem>}
+                  {Object.keys(L.filmingStyles).map((name) => (
+                    <SelectItem key={name} value={name}>
+                      {name}
+                      {config.approaches[v.approach]?.filming.includes(name) ? " · suits " + v.approach : ""}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <p className="text-xs text-muted-foreground leading-snug">
+              {filming ? filming.description + " " + filming.setup : "How it looks on camera. It shapes the shot suggestions."}
+            </p>
+          </div>
+          {v.beats.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              <Action act="planShots" icon={Sparkles} variant={unplanned ? "default" : "outline"} disabled={!!UI.busy}>
+                <Busy act="planShots">{unplanned ? "Suggest shots" : "Suggest shots again"}</Busy>
+              </Action>
+              <Button variant="ghost" size="sm" onClick={() => store().dispatch("learn", "glossary")}>
+                Filming glossary
+              </Button>
+            </div>
+          )}
+        </Section>
         {UI.sample && empty && v.beats.length > 0 && (
           <div className="ai-panel flex-row items-center justify-between flex-wrap">
             <p className="leading-snug">Some beats are empty. Want a first draft to edit?</p>
@@ -395,7 +498,6 @@ function Make({ v, state }: VideoProps) {
           const start = time;
           time += Number(b.seconds) || 5;
           const complete = !!(b.say.trim() && b.screen.trim());
-          const shots = b.shot && !library.includes(b.shot) ? [...library, b.shot] : library;
           return (
             <Section key={b.uid} className="py-4 [&>[data-slot=card-content]]:space-y-3">
               <div className="flex items-start justify-between gap-3">
@@ -430,8 +532,14 @@ function Make({ v, state }: VideoProps) {
               <Field label="Spoken line" path={"beat." + i + ".say"} value={b.say} type="area" />
               <div className="field-grid">
                 <Field label="On-screen text" path={"beat." + i + ".screen"} value={b.screen} />
-                <Choice label="Shot" path={"beat." + i + ".shot"} value={b.shot} options={["", ...shots]} />
+                <ShotPicker index={i} value={b.shot} />
               </div>
+              {b.shot && L.shotFor(b.shot) && (
+                <div className="space-y-1">
+                  <Field label="Shot direction" path={"beat." + i + ".direction"} value={b.direction || ""} placeholder={L.shotFor(b.shot)!.template} />
+                  {b.shotReason && <p className="text-xs text-muted-foreground">Why: {b.shotReason}</p>}
+                </div>
+              )}
               <details>
                 <summary className="text-xs text-muted-foreground cursor-pointer">
                   Beat details · {[b.audio, b.source].filter(Boolean).join(" · ") || "audio, source, timing"}
@@ -504,7 +612,7 @@ function Make({ v, state }: VideoProps) {
                   onChange={() => store().dispatch("shotDone", String(i))}
                 />
                 <span>
-                  {b.shot || "Shot not chosen"} <span className="text-muted-foreground">· beat {i + 1}</span>
+                  {shotLabel(b.shot) || "Shot not chosen"} <span className="text-muted-foreground">· beat {i + 1}</span>
                 </span>
               </label>
             ))}
@@ -515,6 +623,7 @@ function Make({ v, state }: VideoProps) {
           </LinkButton>
         </Section>
       </aside>
+      <LearnDialog v={v} />
     </div>
   );
 }
@@ -708,7 +817,7 @@ function Brief({ v }: { v: Video }) {
             </div>
             <p className="muted">On screen · {b.screen || "—"}</p>
             <p className="text-xs text-muted-foreground">
-              {[b.shot, b.audio, b.source].filter(Boolean).join(" · ")}
+              {[shotLabel(b.shot), b.direction, b.audio, b.source].filter(Boolean).join(" · ")}
             </p>
           </div>
         ))}
@@ -723,7 +832,7 @@ function Brief({ v }: { v: Video }) {
               variant={b.filmed ? "secondary" : "outline"}
               aria-pressed={!!b.filmed}
             >
-              {b.shot || b.label}
+              {shotLabel(b.shot) || b.label}
             </Action>
           ))}
         </div>

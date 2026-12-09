@@ -14,10 +14,11 @@ Every Claude action maps to a built-in action (`claudeActions` in `src/core/cont
 
 | Kind | Built-in fallback | Used for |
 | --- | --- | --- |
-| `directions` | `directionsLocal` | 3 ways to make a video from a sentence |
+| `directions` | `directionsLocal` | 3 composed concepts (purpose, approach, hook style, filming style, angle, beat plan) |
 | `suggestHooks` | `rehook` | New hook options |
 | `draftScript` | `draftScriptLocal` | Draft empty beats |
 | `draftCaption` | `draftCaptionLocal` | Caption from the script |
+| `planShots` | `planShotsLocal` | One library shot per beat, with direction and reason |
 | `askReview` | built-in plan check stays visible | "Get Claude's feedback" on a plan |
 
 ## Model settings

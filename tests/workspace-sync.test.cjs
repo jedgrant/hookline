@@ -64,7 +64,7 @@ test('shared entry point isolates local data, retains failed edits, retries and 
     getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},connectCloud:async()=>session,
     crypto,structuredClone,setTimeout:()=>1,clearTimeout(){}});
   const run=code=>vm.runInContext(code,ctx);
-  for(const file of ['workspace','model','assist','workspace-sync','app'])run(fs.readFileSync('public/'+file+'.js','utf8'));
+  for(const file of ['workspace','library','model','assist','workspace-sync','app'])run(fs.readFileSync('public/'+file+'.js','utf8'));
   const localPreview=storage.get('hookline.studio.v1');
   await run("joinWorkspace('google')");
   assert.equal(run('s.videos.length'),0);

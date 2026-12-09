@@ -354,6 +354,8 @@ const UI: UIState = {
   view: "Board",
   showAll: false,
   skipPick: 0,
+  purpose: "",
+  learn: "",
 };
 const esc = (x: unknown) =>
   String(x ?? "").replace(
@@ -655,10 +657,28 @@ function applyField(el: { dataset: { field: string }; value: string }) {
         "shot",
         "source",
         "audio",
+        "direction",
       ]);
     if (["say", "screen"].includes(b))
       beat.accepted = !!(beat.say.trim() && beat.screen.trim());
   }
+}
+function approachDefaults(v: Video) {
+  const a = WorkspaceSeed.approaches[v.approach];
+  if (!a) return;
+  if (!v.hookStyle || !a.hookStyles.includes(v.hookStyle)) v.hookStyle = a.hookStyles[0];
+  if (!v.filmingStyle) v.filmingStyle = a.filming[0];
+  v.options = undefined;
+  v.optionStyles = undefined;
+}
+// Hook options in different styles, current hook first. A steer is appended as a note.
+function setHookChoices(v: Video) {
+  const choices = A.hookChoices(v, 4);
+  const extra = v.steer ? " " + v.steer : "";
+  const list = choices.map((c) => ({ style: c.style, text: c.text + extra }));
+  if (v.hook) list.unshift({ style: v.hookStyle || "", text: v.hook });
+  v.options = list.map((c) => c.text);
+  v.optionStyles = list.map((c) => c.style);
 }
 function delivery(v: Video, p: string): Delivery {
   v.delivery ??= {};
@@ -816,7 +836,7 @@ function actions(act: string, id: string) {
         note("Say what the video is about first.", "error");
         break;
       }
-      UI.directions = A.directions(UI.about, s.goal);
+      UI.directions = A.directions(UI.about, s.goal, UI.purpose);
       UI.directionSource = "Built-in";
       break;
     case "useDirection": {
@@ -826,7 +846,19 @@ function actions(act: string, id: string) {
       item.angle = UI.about.trim();
       item.approach = d.approach;
       item.hook = d.hook;
+      item.purpose = d.purpose || "";
+      item.hookStyle = d.hookStyle || "";
+      item.filmingStyle = d.filmingStyle || "";
       item.beats = M.beats(d.approach, d.hook);
+      // Carry the direction's beat plan into the script as drafts to review.
+      d.outline?.forEach((o, i) => {
+        const b = item.beats[i];
+        if (b && i > 0 && o.line) {
+          b.say = o.line;
+          b.screen = b.label;
+          b.accepted = false;
+        }
+      });
       if (cloud) item.assignee = editingAs();
       s.videos.unshift(item);
       UI.about = "";
@@ -860,6 +892,12 @@ function actions(act: string, id: string) {
       break;
     case "showAll":
       UI.showAll = !UI.showAll;
+      break;
+    case "purposeFilter":
+      UI.purpose = UI.purpose === id ? "" : id;
+      break;
+    case "learn":
+      UI.learn = id;
       break;
     case "applyFix": {
       const [kind, itemId] = id.split("|");
@@ -1002,20 +1040,47 @@ function actions(act: string, id: string) {
         }
         v.approach = id;
         v.beats = M.beats(id, v.hook);
+        approachDefaults(v);
       }
       break;
     case "confirmApproach":
       v.approach = id;
       v.beats = M.beats(id, v.hook);
+      approachDefaults(v);
       confirmation = null;
       break;
+    case "purpose":
+      v.purpose = v.purpose === id ? "" : id;
+      break;
+    case "hookStyle":
+      if (!HooklineLibrary.hookStyles[id]) break;
+      v.hookStyle = id;
+      setHookChoices(v);
+      break;
+    case "filmingStyle":
+      if (HooklineLibrary.filmingStyles[id]) v.filmingStyle = id;
+      break;
+    case "planShotsLocal": {
+      const plan = A.planShots(v);
+      v.beats.forEach((b, i) => {
+        if (id !== "all" && b.shot.trim()) return;
+        b.shot = plan[i].shot;
+        b.direction = plan[i].direction;
+        b.shotReason = plan[i].reason;
+        b.shotSource = "rules";
+      });
+      v.shotNotes = A.shotNotes(v);
+      break;
+    }
     case "platform":
       v.platforms = v.platforms.includes(id)
         ? v.platforms.filter((x) => x !== id)
         : [...v.platforms, id];
       break;
     case "hook":
-      v.hook = (v.options || A.hookOptions(v))[idx] || v.hook;
+      if (!v.options) setHookChoices(v);
+      v.hook = (v.options || [])[idx] || v.hook;
+      if (v.optionStyles?.[idx]) v.hookStyle = v.optionStyles[idx];
       if (v.beats[0]?.label === "Hook") {
         v.beats[0].say = v.hook;
         v.beats[0].accepted = true;
@@ -1023,13 +1088,8 @@ function actions(act: string, id: string) {
       break;
     case "rehook": {
       v.generation = (v.generation || 0) + 1;
-      const opts = [...A.hookOptions(v), ...hooks(v, v.generation)].map((t) =>
-        v.steer ? t + " " + v.steer : t,
-      );
-      v.options = v.hook
-        ? [v.hook, ...opts.filter((t) => t !== v.hook).slice(0, 4)]
-        : opts;
-      log(v, "Hooks", v.options);
+      setHookChoices(v);
+      log(v, "Hooks", v.options || []);
       break;
     }
     case "draftEmpty":
@@ -1066,7 +1126,14 @@ function actions(act: string, id: string) {
     }
     case "pickShot": {
       const [i, ...name] = id.split("|");
-      v.beats[Number(i)].shot = name.join("|");
+      const beat = v.beats[Number(i)];
+      if (!beat) break;
+      beat.shot = name.join("|");
+      beat.shotSource = "manual";
+      beat.shotReason = "";
+      const shot = HooklineLibrary.shots[beat.shot];
+      beat.direction = shot ? shot.template : "";
+      v.shotNotes = A.shotNotes(v);
       break;
     }
     case "libraryShot": {
@@ -1219,6 +1286,7 @@ const claudeActions: Record<string, string> = {
   draftScript: "draftScriptLocal",
   draftCaption: "draftCaptionLocal",
   suggestHooks: "rehook",
+  planShots: "planShotsLocal",
   askReview: "",
 };
 function canAskClaude() {
@@ -1234,11 +1302,29 @@ function videoBrief(v: Video) {
     audience: v.audience || "",
     takeaway: v.takeaway || "",
     goal: v.goal,
+    purpose: A.purposeOf(v),
     approach: v.approach,
+    hookStyle: v.hookStyle || "",
+    filmingStyle: v.filmingStyle || "",
     hook: v.hook,
     steer: v.steer || "",
-    beats: v.beats.map((b) => ({ label: b.label, say: b.say, seconds: b.seconds || 5 })),
+    beats: v.beats.map((b) => ({ label: b.label, say: b.say, screen: b.screen, seconds: b.seconds || 5, shot: b.shot })),
     platforms: v.platforms,
+  };
+}
+// The library as Claude sees it: every choice it may combine, with ids it must reuse.
+function libraryBrief() {
+  const L = HooklineLibrary;
+  return {
+    purposes: Object.fromEntries(Object.entries(L.purposes).map(([k, p]) => [k, p.description])),
+    approaches: Object.fromEntries(
+      Object.entries(WorkspaceSeed.approaches).map(([k, a]) => [
+        k,
+        { description: a.description, bestFor: a.bestFor, beats: a.beats, purposes: a.purposes, hookStyles: a.hookStyles, filming: a.filming },
+      ]),
+    ),
+    hookStyles: Object.fromEntries(Object.entries(L.hookStyles).map(([k, h]) => [k, h.description + " Example: " + h.example])),
+    filmingStyles: Object.fromEntries(Object.entries(L.filmingStyles).map(([k, f]) => [k, f.description])),
   };
 }
 async function claudeAction(act: string, id: string) {
@@ -1258,10 +1344,19 @@ async function claudeAction(act: string, id: string) {
       ? {
           about: UI.about,
           goal: s.goal,
-          approaches: Object.keys(WorkspaceSeed.approaches),
+          purpose: UI.purpose,
+          library: libraryBrief(),
           voice: WorkspaceSeed.voice,
         }
-      : { video: v ? videoBrief(v) : null, voice: WorkspaceSeed.voice };
+      : act === "planShots"
+        ? {
+            video: v ? videoBrief(v) : null,
+            shots: HooklineLibrary.shotList.map((x) => ({ id: x.id, name: x.name, family: x.family, job: x.job, template: x.template })),
+            filmingStyles: HooklineLibrary.filmingStyles,
+            rules: HooklineLibrary.rules,
+            voice: WorkspaceSeed.voice,
+          }
+        : { video: v ? videoBrief(v) : null, hookStyles: Object.keys(HooklineLibrary.hookStyles), voice: WorkspaceSeed.voice };
   if (act === "directions" && !UI.about.trim()) {
     note("Say what the video is about first.", "error");
     return;
@@ -1273,18 +1368,44 @@ async function claudeAction(act: string, id: string) {
     if (cloud !== session) return;
     const target = act === "directions" ? null : video();
     if (act === "directions" && Array.isArray(out.directions) && out.directions.length) {
+      const L = HooklineLibrary;
       UI.directions = (out.directions as Direction[])
         .filter((d) => WorkspaceSeed.approaches[d.approach] && d.hook && d.title)
         .slice(0, 3)
-        .map((d, i) => ({
-          ...d,
-          beats: WorkspaceSeed.approaches[d.approach].beats,
-          recommended: i === 0,
-        }));
+        .map((d, i) => {
+          const beats = WorkspaceSeed.approaches[d.approach].beats;
+          const lines = Array.isArray(d.outline) ? d.outline : [];
+          return {
+            ...d,
+            purpose: L.purposes[d.purpose || ""] ? d.purpose : WorkspaceSeed.approaches[d.approach].purposes[0],
+            hookStyle: L.hookStyles[d.hookStyle || ""] ? d.hookStyle : WorkspaceSeed.approaches[d.approach].hookStyles[0],
+            filmingStyle: L.filmingStyles[d.filmingStyle || ""] ? d.filmingStyle : WorkspaceSeed.approaches[d.approach].filming[0],
+            beats,
+            outline: beats.map((label, n) => ({
+              label,
+              line: typeof lines[n]?.line === "string" ? lines[n].line : "",
+            })),
+            recommended: i === 0,
+          };
+        });
       UI.directionSource = "Claude";
       if (!UI.directions.length) throw Error("No usable directions");
+    } else if (act === "planShots" && target && Array.isArray(out.shots)) {
+      const plan = out.shots as { shot?: string; direction?: string; reason?: string }[];
+      if (!plan.length || plan.some((p) => !p || !HooklineLibrary.shots[p.shot || ""])) throw Error("Unknown shot");
+      target.beats.forEach((b, i) => {
+        const p = plan[i];
+        if (!p || (id !== "all" && b.shot.trim())) return;
+        b.shot = p.shot!;
+        b.direction = typeof p.direction === "string" ? p.direction : HooklineLibrary.shots[p.shot!].template;
+        b.shotReason = typeof p.reason === "string" ? p.reason : "";
+        b.shotSource = "Claude";
+      });
+      target.shotNotes = strings(out.notes, 0) ? out.notes.slice(0, 5) : A.shotNotes(target);
     } else if (act === "suggestHooks" && target && strings(out.hooks, 3)) {
+      const styles = strings(out.styles, out.hooks.length) ? out.styles : [];
       target.options = target.hook ? [target.hook, ...out.hooks.slice(0, 4)] : out.hooks.slice(0, 5);
+      target.optionStyles = target.hook ? [target.hookStyle || "", ...styles.slice(0, 4)] : styles.slice(0, 5);
       log(target, "Hooks", target.options);
     } else if (act === "draftScript" && target && strings(out.lines, target.beats.length)) {
       const lines = out.lines;
@@ -1453,6 +1574,7 @@ const hooklineStore = {
   },
   model: M,
   assist: A,
+  library: HooklineLibrary,
   config: WorkspaceSeed,
 };
 window.HooklineStore = hooklineStore;

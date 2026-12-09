@@ -56,7 +56,17 @@ const schemas = {
   directions: obj({
     directions: {
       type: "array",
-      items: obj({ approach: str, title: str, hook: str, why: str })
+      items: obj({
+        purpose: str,
+        approach: str,
+        hookStyle: str,
+        filmingStyle: str,
+        title: str,
+        angle: str,
+        hook: str,
+        why: str,
+        outline: { type: "array", items: obj({ label: str, line: str }) }
+      })
     }
   }),
   askReview: obj({
@@ -77,7 +87,11 @@ const schemas = {
       }
     }
   }),
-  suggestHooks: obj({ hooks: strs }),
+  suggestHooks: obj({ hooks: strs, styles: strs }),
+  planShots: obj({
+    shots: { type: "array", items: obj({ shot: str, direction: str, reason: str }) },
+    notes: strs
+  }),
   draftScript: obj({ lines: strs, screens: strs }),
   draftCaption: obj({ caption: str, cover: str })
 };

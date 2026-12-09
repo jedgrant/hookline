@@ -25,5 +25,8 @@ Status values: `todo`, `claimed (<agent>)`, `review`, `done`.
 
 ## Done
 
+- 2026-12-09 Composable video library (4 purposes, 17 approaches, 9 hook styles, 7 filming styles) and shot library (24 shots, Learn this shot panel, glossary), built-in and Claude (Claude).
+- 2026-12-09 Approaches Relatable moment and Drop in (Claude).
+
 - 2026-12-08 Redesign: Home/Ideas/Videos nav, ⌘K search, New video directions, Plan → Make → Post workspace, Plan/Script checks, built-in suggestions, Claude assist layer with fallback (Claude).
 - 2026-12-08 Docs and planning folders, AGENTS.md / CLAUDE.md rules (Claude).

@@ -9,6 +9,7 @@ Start here. Each page opens with a one-line summary so agents can pick what to r
 | [design-system.md](design-system.md) | You change layout, spacing, colors or components |
 | [architecture.md](architecture.md) | You need to know where code lives and how the build works |
 | [data-model.md](data-model.md) | You change records, stages or sync |
+| [library.md](library.md) | You touch purposes, approaches, hook styles, filming styles, shots or the glossary |
 | [ai.md](ai.md) | You touch suggestions, checks, prompts or the `assist` function |
 | [without-ai.md](without-ai.md) | You add any feature (every feature must work without AI) |
 | [testing.md](testing.md) | Before you finish any change |

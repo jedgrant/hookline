@@ -1,0 +1,10 @@
+Task: plan one shot per beat for this vertical video, choosing only from the supplied shot library ids.
+
+For each beat, in order, return:
+- shot: a shot id from the library (never invent a new shot type).
+- direction: the shot's template filled in for this beat: subject and action from the beat, props and place from the topic, a soft foreground element, and light that fits the beat's tone. One sentence a person can shoot from.
+- reason: one short line on why this shot here (for example, "Insert on the timer so the talking shot stays under 5 s").
+
+Respect the filming style: a voiceover or text-on-screen video uses no face-to-camera shots. Follow these sequencing rules: open the scene wide, then context, then detail, except the hook may open on the most intriguing frame; never cut between two shots of the same framing and angle; no more than 4-5 seconds of face to camera without an insert or B-roll; after a reveal, show the reaction; end a Show or result video on the visible change.
+
+Then review the whole sequence and put up to 3 plain-language problems or improvements in notes (empty if none).

@@ -20,7 +20,7 @@ function setup() {
     setTimeout: () => 1,
     clearTimeout() {},
   });
-  for (const f of ["workspace", "model", "assist", "workspace-sync", "app"])
+  for (const f of ["workspace", "library", "model", "assist", "workspace-sync", "app"])
     vm.runInContext(fs.readFileSync("public/" + f + ".js", "utf8"), ctx);
   globalThis.window = ctx.window;
   globalThis.location = ctx.location;
@@ -156,11 +156,11 @@ test("Plan shows recommended approaches first, and every approach on request", (
   assert.ok(shown(html) <= 4);
   window.HooklineStore.dispatch("showAll");
   html = a.render();
-  const names = Object.keys(window.HooklineStore.config.approaches).sort((a, b) =>
-    a.localeCompare(b),
-  );
+  const names = Object.keys(window.HooklineStore.config.approaches);
   const positions = names.map((name) => html.indexOf('aria-label="Select ' + name + '"'));
-  assert.ok(positions.every((p, i) => p >= 0 && (i === 0 || p > positions[i - 1])));
+  assert.ok(positions.every((p) => p >= 0), "every approach is listed");
+  const best = window.HooklineStore.assist.ranked("Saves")[0];
+  assert.ok(html.indexOf('aria-label="Select ' + best + '"') <= Math.min(...positions.filter((p, i) => names[i] !== a.run("s.videos[0].approach"))));
   a.ctx.location.hash = "#video/" + id + "/Make";
   const make = a.render();
   assert.match(make, /Script check/);
@@ -237,4 +237,53 @@ test("Drop in approach has three beats and is recommended for saves", () => {
   assert.ok(list.some(([a]) => a === "Drop in"));
   const hook = list.find(([a]) => a === "Drop in")[1];
   assert.match(hook, /why/);
+});
+
+test("Directions compose different purposes with a beat plan and carry it into the video", () => {
+  const { run } = setup();
+  const list = JSON.parse(run('JSON.stringify(HooklineAssist.directions("Most writers quit their first draft in the messy middle", "Saves"))'));
+  assert.equal(list.length, 3);
+  assert.equal(new Set(list.map((d) => d.purpose)).size, 3, "three different purposes");
+  for (const d of list) {
+    assert.ok(d.hookStyle && d.filmingStyle && d.angle);
+    assert.equal(d.outline.length, d.beats.length);
+    assert.ok(d.outline.every((o) => o.line.length > 10));
+  }
+  const teach = JSON.parse(run('JSON.stringify(HooklineAssist.directions("cutting adverbs", "Saves", "Teach"))'));
+  assert.ok(teach.every((d) => d.purpose === "Teach"));
+  run('UI.about = "Most writers quit in the messy middle"; dispatch("directionsLocal"); dispatch("useDirection", "0")');
+  const v = JSON.parse(run("JSON.stringify(s.videos[0])"));
+  assert.ok(v.purpose && v.hookStyle && v.filmingStyle);
+  assert.ok(v.beats.slice(1).every((b) => b.say && !b.accepted), "beat plan arrives as drafts to review");
+});
+
+test("Built-in shot planning uses library ids, respects filming style and varies framing", () => {
+  const { run } = setup();
+  run('UI.about = "Rereading yesterday pages"; dispatch("directionsLocal"); dispatch("useDirection", "0")');
+  run('const v = s.videos[0]; v.filmingStyle = "Voiceover over footage"; v.beats.forEach(b => b.shot = ""); location.hash = "#video/" + v.id + "/Make"; dispatch("planShotsLocal")');
+  const beats = JSON.parse(run("JSON.stringify(s.videos[0].beats)"));
+  const shots = beats.map((b) => b.shot);
+  assert.ok(shots.every((id) => run(`!!HooklineLibrary.shots["${id}"]`)), shots.join());
+  assert.ok(!shots.some((id) => id.startsWith("C")), "no face shots in a voiceover video");
+  assert.ok(beats.every((b) => b.direction && b.shotReason));
+  for (let i = 1; i < shots.length; i++) {
+    const [a, b] = [run(`HooklineLibrary.shots["${shots[i - 1]}"]`), run(`HooklineLibrary.shots["${shots[i]}"]`)];
+    assert.ok(a.framing !== b.framing || a.angle !== b.angle, "no same-framing cut at " + i);
+  }
+  assert.equal(run('HooklineLibrary.shotFor("Face to camera").id'), "C1", "legacy shot names still resolve");
+});
+
+test("Opinion videos check that the hook takes a side, and the shot panel teaches without AI", () => {
+  const a = setup();
+  a.run('const v = s.videos[0]; v.purpose = "Opinion"; v.hook = "Here is a thought about outlines."');
+  const item = a.run('HooklineAssist.planCheck(s.videos[0]).items.find(i => i.id === "purpose")');
+  assert.equal(item.status, "warn");
+  assert.match(item.fix.value, /opinion/i);
+  const id = a.run("s.videos[0].id");
+  a.ctx.location.hash = "#video/" + id + "/Make";
+  a.run('UI.sample = false; dispatch("learn", "D1")');
+  assert.equal(a.run("UI.learn"), "D1");
+  const make = a.render();
+  assert.match(make, /Filming style/);
+  assert.match(make, /Learn this shot/);
 });

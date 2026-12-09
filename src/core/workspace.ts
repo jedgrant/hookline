@@ -8,16 +8,18 @@ const WorkspaceSeed = (() => {
     "Publishing",
   ];
   const platforms = ["TikTok", "Reels", "Shorts"];
-  const approaches: Record<
-    string,
-    { description: string; bestFor: string; example: string; beats: string[] }
-  > = {
+  // Each approach (structure) is tagged with the purposes it serves, its best hook styles
+  // (first = default) and the filming styles that suit it. See src/core/library.ts.
+  const approaches: Record<string, Approach> = {
     Educational: {
       description: "Teach one useful skill with a clear demonstration.",
       bestFor: "Use when viewers need a repeatable method they can save.",
       example:
         "Outline a mystery in three steps: crime, clues, then misdirection.",
       beats: ["Hook", "First lesson", "Second lesson", "Takeaway"],
+      purposes: ["Teach"],
+      hookStyles: ["List promise", "Question", "Result first"],
+      filming: ["Talking head", "Screen recording"],
     },
     "Hot take": {
       description: "Challenge a familiar belief and support your alternative.",
@@ -26,6 +28,9 @@ const WorkspaceSeed = (() => {
       example:
         "Writing daily is not enough: deliberate practice matters more than streaks.",
       beats: ["Hook", "Problem", "Fix", "CTA"],
+      purposes: ["Opinion"],
+      hookStyles: ["Bold claim", "Mid-thought", "Question"],
+      filming: ["Talking head", "Walk and talk"],
     },
     "Problem \u2192 solution": {
       description:
@@ -34,6 +39,9 @@ const WorkspaceSeed = (() => {
       example:
         "Your middle chapters drag because nobody has to choose. Add a costly decision.",
       beats: ["Hook", "Problem", "Cause", "Solution", "Next step"],
+      purposes: ["Teach"],
+      hookStyles: ["Problem", "Question", "Secret"],
+      filming: ["Talking head", "Voiceover over footage"],
     },
     Story: {
       description:
@@ -43,6 +51,9 @@ const WorkspaceSeed = (() => {
       example:
         "I cut my favorite chapter. Here is why the book finally worked.",
       beats: ["Hook", "Setup", "Complication", "Turning point", "Payoff"],
+      purposes: ["Story"],
+      hookStyles: ["Personal confession", "Mid-thought", "Recognizable moment"],
+      filming: ["Talking head", "Voiceover over footage"],
     },
     "Before \u2192 after": {
       description: "Make a transformation visible and explain what changed.",
@@ -51,6 +62,9 @@ const WorkspaceSeed = (() => {
       example:
         "Watch a flat opening become tense after changing just two sentences.",
       beats: ["Hook", "Before", "Change", "After", "Takeaway"],
+      purposes: ["Teach", "Show"],
+      hookStyles: ["Result first", "Question", "Problem"],
+      filming: ["Voiceover over footage", "Text on screen"],
     },
     "Myth busting": {
       description:
@@ -60,6 +74,9 @@ const WorkspaceSeed = (() => {
       example:
         "Show why \u201cnever use adverbs\u201d fails in this passage\u2014and when cutting one helps.",
       beats: ["Hook", "Myth", "Evidence", "Better rule", "Takeaway"],
+      purposes: ["Opinion", "Teach"],
+      hookStyles: ["Bold claim", "Secret", "Question"],
+      filming: ["Talking head", "Two characters"],
     },
     Checklist: {
       description: "Organize a few actionable checks around a single outcome.",
@@ -68,6 +85,9 @@ const WorkspaceSeed = (() => {
       example:
         "Three questions to ask before sending your draft to a beta reader.",
       beats: ["Hook", "Check one", "Check two", "Check three", "Recap"],
+      purposes: ["Teach"],
+      hookStyles: ["List promise", "Problem", "Question"],
+      filming: ["Text on screen", "Talking head"],
     },
     Comparison: {
       description:
@@ -83,6 +103,9 @@ const WorkspaceSeed = (() => {
         "Criterion two",
         "Recommendation",
       ],
+      purposes: ["Teach", "Opinion"],
+      hookStyles: ["Question", "Bold claim", "List promise"],
+      filming: ["Green screen", "Two characters", "Talking head"],
     },
     "Behind the scenes": {
       description:
@@ -91,6 +114,9 @@ const WorkspaceSeed = (() => {
       example:
         "Come inside my revision session: what I keep, cut, and question.",
       beats: ["Hook", "Context", "Process", "Decision", "Result"],
+      purposes: ["Show", "Story"],
+      hookStyles: ["Secret", "Mid-thought", "Result first"],
+      filming: ["Voiceover over footage", "Walk and talk"],
     },
     Experiment: {
       description:
@@ -99,6 +125,9 @@ const WorkspaceSeed = (() => {
       example:
         "I planned every scene with one question for a week. Here is what changed.",
       beats: ["Hook", "Question", "Method", "Result", "Lesson"],
+      purposes: ["Show"],
+      hookStyles: ["Result first", "Question", "Personal confession"],
+      filming: ["Voiceover over footage", "Talking head"],
     },
     "Relatable moment": {
       description:
@@ -108,6 +137,9 @@ const WorkspaceSeed = (() => {
       example:
         "That moment you reread yesterday's pages and cringe. It means your taste grew. Here's how to use it.",
       beats: ["Hook", "Why it matters", "What changed", "Takeaway"],
+      purposes: ["Story", "Teach"],
+      hookStyles: ["Recognizable moment", "Personal confession", "Question"],
+      filming: ["Text on screen", "Talking head"],
     },
     "Drop in": {
       description:
@@ -117,6 +149,68 @@ const WorkspaceSeed = (() => {
       example:
         "—so I deleted the whole chapter. Here's how I knew it had to go, and the one question that told me.",
       beats: ["Hook", "Direction", "Solution"],
+      purposes: ["Teach", "Opinion"],
+      hookStyles: ["Mid-thought", "Bold claim", "Problem"],
+      filming: ["Talking head", "Walk and talk"],
+    },
+    "Result first": {
+      description:
+        "Open with the finished result, then rewind and show how you got there.",
+      bestFor:
+        "Use when the result is impressive or surprising on its own. The payoff is the hook.",
+      example:
+        "A finished chapter outline on one index card. Here's the 10-minute method that got me there.",
+      beats: ["Hook", "How I got there", "Steps", "Takeaway"],
+      purposes: ["Teach", "Show"],
+      hookStyles: ["Result first", "Question", "List promise"],
+      filming: ["Voiceover over footage", "Talking head"],
+    },
+    "Reply to a comment": {
+      description:
+        "Put a real viewer comment on screen and answer it with one clear example.",
+      bestFor:
+        "Use when your audience keeps asking the same question. It invites the next comment.",
+      example:
+        "\u201cHow do you write when you only have 10 minutes?\u201d Here's exactly what I'd do with those 10.",
+      beats: ["Hook", "Answer", "Example", "Next question"],
+      purposes: ["Teach", "Opinion"],
+      hookStyles: ["Question", "Bold claim", "Problem"],
+      filming: ["Green screen", "Talking head"],
+    },
+    "Mistakes to avoid": {
+      description: "Name a few common mistakes, show each one, then give the fix.",
+      bestFor:
+        "Use when beginners keep tripping on the same things. A list with built-in tension.",
+      example:
+        "3 outlining mistakes that make your middle chapters drag, and the one fix for all of them.",
+      beats: ["Hook", "Mistake one", "Mistake two", "Mistake three", "Fix"],
+      purposes: ["Teach"],
+      hookStyles: ["List promise", "Problem", "Secret"],
+      filming: ["Talking head", "Text on screen"],
+    },
+    "Day in the life": {
+      description:
+        "Follow one real day, then land on one moment and what it taught you.",
+      bestFor:
+        "Use to build connection and follows. Works best when the day has one honest moment.",
+      example:
+        "A writing day with a full-time job: 5 a.m. pages, lunch-break edits, and the moment I almost skipped.",
+      beats: ["Hook", "Morning", "Work", "Moment", "Reflection"],
+      purposes: ["Show", "Story"],
+      hookStyles: ["Recognizable moment", "Mid-thought", "Result first"],
+      filming: ["Voiceover over footage", "Walk and talk"],
+    },
+    Reaction: {
+      description:
+        "React to a claim or clip people already saw, then say what you'd do instead.",
+      bestFor:
+        "Use when a popular piece of advice is wrong or incomplete. Credit the source; react to the idea.",
+      example:
+        "\u201cJust write every day\u201d is everywhere. Here's why it didn't work for me, and what did.",
+      beats: ["Hook", "My take", "Why", "What I'd do instead"],
+      purposes: ["Opinion"],
+      hookStyles: ["Bold claim", "Question", "Mid-thought"],
+      filming: ["Green screen", "Talking head"],
     },
   };
   const structures: Record<string, string[]> = Object.fromEntries(
