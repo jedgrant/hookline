@@ -1,4 +1,15 @@
 // Generated from src/core/cloud.ts. Run npm run build; do not edit.
+function defined(value) {
+  if (Array.isArray(value)) return value.filter((x) => x !== void 0).map(defined);
+  const proto = value && typeof value === "object" ? Object.getPrototypeOf(value) : void 0;
+  if (proto === null || proto && Object.getPrototypeOf(proto) === null) {
+    const out = {};
+    for (const [k, v] of Object.entries(value))
+      if (v !== void 0) out[k] = defined(v);
+    return out;
+  }
+  return value;
+}
 const firebaseConfig = {
   apiKey: "AIzaSyBOBpwQLj6pGUHkBkD-aPk9W-jqdv-lsrs",
   authDomain: "hookline-composer.firebaseapp.com",
@@ -155,7 +166,7 @@ async function connectCloud(method, email = "", password = "") {
             editor: memberEmail
           };
           const value = after ? WorkspaceSync.merge(before, after, current) : { _removed: true };
-          tx.set(snap.ref, { ...value, _removed: !after, _audit: audit });
+          tx.set(snap.ref, defined({ ...value, _removed: !after, _audit: audit }));
           committed[id] = after ? {
             ...value,
             _audit: {

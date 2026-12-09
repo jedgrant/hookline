@@ -24,6 +24,13 @@ service cloud.firestore {
     }
     match /workspaces/default/records/{id} {
       allow read: if member();
+      // Only known record kinds, bounded size, and the removal flag must be a boolean.
+      function validRecord() {
+        let d = request.resource.data;
+        return id.matches('^(focus|(videos|bank|analogies|concepts)_[A-Za-z0-9_-]{1,80})$')
+          && d.size() <= 80
+          && (!('_removed' in d) || d._removed is bool);
+      }
       function editedByMember() {
         let audit = request.resource.data._audit;
         return member() && audit.updatedBy == request.auth.uid && audit.updatedAt == request.time
@@ -33,11 +40,15 @@ service cloud.firestore {
         let audit = request.resource.data._audit;
         return audit.createdBy == request.auth.uid && audit.createdAt == request.time;
       }
-      allow create: if editedByMember() && originalCreator();
-      allow update: if editedByMember() && (
+      allow create: if validRecord() && editedByMember() && originalCreator();
+      allow update: if validRecord() && editedByMember() && (
         (!('_audit' in resource.data) && originalCreator()) ||
         (('_audit' in resource.data) && request.resource.data._audit.createdBy == resource.data._audit.createdBy
           && request.resource.data._audit.createdAt == resource.data._audit.createdAt));
+    }
+    // Usage counters are written only by the server (Admin SDK); clients can't read or write them.
+    match /workspaces/default/usage/{doc} {
+      allow read, write: if false;
     }
   }
 }

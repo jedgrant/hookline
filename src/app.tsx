@@ -278,12 +278,12 @@ export function App() {
               <h1>Opening workspace…</h1>
             </div>
           ) : (
-            <Page
-              key={
-                route === "video" ? state.route.slice(0, 3).join("/") : route
-              }
-              state={state}
-            />
+            <ErrorBoundary
+              area={"page " + route}
+              key={route === "video" ? state.route.slice(0, 3).join("/") : route}
+            >
+              <Page state={state} />
+            </ErrorBoundary>
           )}
         </main>
       </div>
@@ -329,14 +329,34 @@ export function App() {
   );
 }
 class ErrorBoundary extends React.Component<
-  React.PropsWithChildren,
+  React.PropsWithChildren<{ area?: string }>,
   { error: Error | null }
 > {
   state: { error: Error | null } = { error: null };
   static getDerivedStateFromError(error: Error) {
     return { error };
   }
+  componentDidCatch(error: Error, info: React.ErrorInfo) {
+    console.error("[Hookline] " + (this.props.area || "app") + " crashed:", error, info.componentStack);
+  }
   render() {
+    // A page crash keeps the sidebar and the rest of the app working.
+    if (this.state.error && this.props.area)
+      return (
+        <div className="max-w-lg space-y-3" role="alert">
+          <h1 className="text-xl font-semibold">This page hit a problem</h1>
+          <p className="text-muted-foreground">
+            Your work is saved. Try again, or go to another page from the sidebar. Details are in the browser console.
+          </p>
+          <div className="flex gap-2">
+            <Button onClick={() => this.setState({ error: null })}>Try again</Button>
+            <Button variant="outline" onClick={() => location.reload()}>
+              Reload
+            </Button>
+          </div>
+          <pre className="text-xs text-muted-foreground whitespace-pre-wrap">{this.state.error.message}</pre>
+        </div>
+      );
     return this.state.error ? (
       <div className="max-w-lg m-8 space-y-4">
         <h1 className="text-xl font-semibold">This screen could not load</h1>

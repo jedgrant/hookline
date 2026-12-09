@@ -44,3 +44,10 @@ Shared rules for every AI coding agent (Claude, Codex, others). Humans can follo
 - `npm run check` passes; new behavior has a test (including a "no AI" case for AI features).
 - Affected routes checked in a browser at desktop and 390px width.
 - Docs and `planning/current.md` updated.
+
+## Errors and data safety
+
+- Log every caught error with `logError(where, error)` (controller) so it shows in the browser console as `[Hookline] <where> failed`. Never swallow errors silently.
+- Pages render inside a React error boundary; a crash shows "This page hit a problem" and keeps the sidebar working. New top-level areas get their own boundary.
+- Firestore rejects `undefined`: delete optional fields instead of setting them to `undefined`. `cloud.ts` strips undefined values before writing as a safety net, not as a license.
+- Firestore rules (`firestore.rules`) allow only members, enforce audit fields, restrict record ids and size, and block client access to usage counters. Change rules only with a matching case in `tests/firestore-emulator.cjs` and run `npm run test:firestore`.

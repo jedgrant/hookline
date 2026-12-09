@@ -118,6 +118,7 @@ async function flushCloud() {
     pending.shift();
     saveQueue();
   } catch (error) {
+    logError("save", error, batch.map((c) => c.id));
     if (cloud !== session) return;
     failed = true;
     note(
@@ -222,6 +223,7 @@ async function joinWorkspace(
     if (method !== "resume")
       note("Signed in. Your shared workspace is ready.", "success");
   } catch (error) {
+    logError("sign-in", error);
     sharedFeedback(friendlyError(error), "error", "Account");
     location.hash = "Account";
   } finally {
@@ -247,6 +249,7 @@ async function leaveShared(signOut = true) {
     try {
       await session.logout();
     } catch (error) {
+      logError("sign-out", error);
       accountBusy = false;
       sharedFeedback("Could not sign out. " + friendlyError(error), "error");
       render();
@@ -322,6 +325,7 @@ async function emailAction(invitation: boolean) {
         "success",
       );
   } catch (error) {
+    logError(invitation ? "invite" : "email-link", error);
     report(
       (invitation
         ? "Invitation could not be sent. "
@@ -679,8 +683,8 @@ function approachDefaults(v: Video) {
   if (!a) return;
   if (!v.hookStyle || !a.hookStyles.includes(v.hookStyle)) v.hookStyle = a.hookStyles[0];
   if (!v.filmingStyle) v.filmingStyle = a.filming[0];
-  v.options = undefined;
-  v.optionStyles = undefined;
+  delete v.options;
+  delete v.optionStyles;
 }
 // Hook options in different styles, current hook first. A steer is appended as a note.
 function setHookChoices(v: Video) {
@@ -1370,6 +1374,14 @@ function libraryBrief() {
     filmingStyles: Object.fromEntries(Object.entries(L.filmingStyles).map(([k, f]) => [k, f.description])),
   };
 }
+// Every caught error is logged with where it happened, so the browser console shows it.
+function logError(where: string, error: unknown, detail?: unknown) {
+  console.error("[Hookline] " + where + " failed:", error, ...(detail === undefined ? [] : [detail]));
+}
+if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+  window.addEventListener("error", (e) => logError("uncaught", (e as ErrorEvent).error || (e as ErrorEvent).message));
+  window.addEventListener("unhandledrejection", (e) => logError("unhandled promise", (e as PromiseRejectionEvent).reason));
+}
 const assistCache = new Map<string, { at: number; out: Record<string, unknown> }>();
 async function claudeAction(act: string, id: string) {
   const v = video();
@@ -1487,11 +1499,10 @@ async function claudeAction(act: string, id: string) {
           id: "c" + n,
           status: i.status,
           text: i.text,
-          detail: typeof i.detail === "string" ? i.detail : undefined,
-          fix:
-            i.fix && typeof i.fix.value === "string" && ["v.hook", "v.audience", "v.takeaway"].includes(i.fix.field || "")
-              ? { label: i.fix.label || "Use it", field: i.fix.field, value: i.fix.value }
-              : undefined,
+          ...(typeof i.detail === "string" ? { detail: i.detail } : {}),
+          ...(i.fix && typeof i.fix.value === "string" && ["v.hook", "v.audience", "v.takeaway"].includes(i.fix.field || "")
+            ? { fix: { label: i.fix.label || "Use it", field: i.fix.field, value: i.fix.value } }
+            : {}),
         }));
       target.review = {
         verdict: typeof out.verdict === "string" ? out.verdict : "Feedback",
@@ -1504,6 +1515,7 @@ async function claudeAction(act: string, id: string) {
     persist();
     note("Claude's suggestions are ready.", "success");
   } catch (error) {
+    logError("assist:" + act, error);
     if (cloud !== session) return;
     const e = error as { code?: string; message?: string };
     const limited = String(e?.code || "").includes("resource-exhausted");
@@ -1637,6 +1649,7 @@ const hooklineStore = {
   model: M,
   assist: A,
   library: HooklineLibrary,
+  logError,
   config: WorkspaceSeed,
 };
 A.usePrefs(() => s.prefs);

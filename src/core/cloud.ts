@@ -1,3 +1,17 @@
+// Remove undefined values (recursively) so a stray optional field never blocks a save.
+// Firestore sentinels such as serverTimestamp() are class instances and pass through.
+function defined<T>(value: T): T {
+  if (Array.isArray(value)) return value.filter((x) => x !== undefined).map(defined) as T;
+  const proto = value && typeof value === "object" ? Object.getPrototypeOf(value) : undefined;
+  // Plain objects only (any realm): their prototype is Object.prototype, whose prototype is null.
+  if (proto === null || (proto && Object.getPrototypeOf(proto) === null)) {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>))
+      if (v !== undefined) out[k] = defined(v);
+    return out as T;
+  }
+  return value;
+}
 const firebaseConfig = {
   apiKey: "AIzaSyBOBpwQLj6pGUHkBkD-aPk9W-jqdv-lsrs",
   authDomain: "hookline-composer.firebaseapp.com",
@@ -192,7 +206,8 @@ async function connectCloud(
           const value = after
             ? WorkspaceSync.merge(before, after, current)
             : { _removed: true };
-          tx.set(snap.ref, { ...value, _removed: !after, _audit: audit });
+          // Firestore rejects undefined anywhere in a document; drop those keys.
+          tx.set(snap.ref, defined({ ...value, _removed: !after, _audit: audit }));
           committed[id] = after
             ? {
                 ...value,

@@ -315,3 +315,18 @@ test("The AI function is locked to Opus 5.5 with capped effort and output", () =
   assert.match(src, /max_tokens: MAX_TOKENS\[kind\]/);
   assert.doesNotMatch(src, /claude-fable|fallbacks:/i, "no other model can run");
 });
+
+test("Changing approach never leaves undefined fields that Firestore would reject", () => {
+  const { run } = setup();
+  run('const v = s.videos[0]; v.options = ["x"]; v.optionStyles = ["Question"]; v.beats = []; location.hash = "#video/" + v.id + "/Plan"; dispatch("approach", "Story")');
+  assert.equal(run('Object.entries(s.videos[0]).filter(([, x]) => x === undefined).map(([k]) => k).join()'), "");
+});
+
+test("Cloud writes drop undefined values but keep Firestore sentinels", () => {
+  const c = vm.createContext({});
+  vm.runInContext(fs.readFileSync("public/cloud.js", "utf8").split("\nconst firebaseConfig")[0] + ";this.d=defined;", c);
+  class Sentinel {}
+  const out = c.d({ a: undefined, b: { c: undefined, d: 1 }, e: [1, undefined], t: new Sentinel() });
+  assert.equal(JSON.stringify(out), '{"b":{"d":1},"e":[1],"t":{}}');
+  assert.ok(out.t instanceof Sentinel);
+});
