@@ -30,7 +30,7 @@ async function run(){
   const user=await verifiedUser(email), outsider=await verifiedUser('other'+suffix+'@example.test');
   const commit=(writes,token)=>request(db+':commit','POST',{writes},token);
   const name=id=>root+'/'+path+id;
-  const record='records/test-'+suffix, member='members/'+user.localId, invite='invites/'+email;
+  const record='records/videos_test-'+suffix, member='members/'+user.localId, invite='invites/'+email;
   const str=stringValue=>({stringValue});
   const memberWrite={update:{name:name(member),fields:{email:str(email)}},updateTransforms:[{fieldPath:'joinedAt',setToServerValue:'REQUEST_TIME'}]};
   const claim=[memberWrite,{delete:name(invite)}];
@@ -44,9 +44,12 @@ async function run(){
   await ok(await request(db+'/'+path+record,'GET',null,user.idToken));
   assert.equal((await request(db+'/'+path+record,'GET',null,outsider.idToken)).status,403);
   assert.equal((await commit([write],outsider.idToken)).status,403);
+  const badId={...write,update:{...write.update,name:name('records/unknown-'+suffix)}};
+  assert.equal((await commit([badId],user.idToken)).status,403,'unknown record kinds are refused');
+  assert.equal((await request(db+'/'+path+'usage/2026-12','GET',null,user.idToken)).status,403,'usage counters are server-only');
   await ok(await request(db+'/'+path+member,'DELETE',null,'owner'));
   assert.equal((await commit(claim,user.idToken)).status,403);
   assert.equal((await request(db+'/'+path+record,'GET',null,user.idToken)).status,403);
-  console.log('Verified invitation claims, member writes, outsider denial, and membership revocation.');
+  console.log('Verified invitation claims, member writes, record id limits, server-only usage, outsider denial, and membership revocation.');
 }
 run().catch(error=>{console.error(error);process.exitCode=1});
