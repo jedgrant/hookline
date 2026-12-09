@@ -59,3 +59,8 @@ cd functions && npm ci && cd ..
 firebase functions:secrets:set ANTHROPIC_API_KEY --project hookline-composer
 firebase deploy --only functions --project hookline-composer
 ```
+
+- `functions/.env.hookline-composer` (committed, no secrets) supplies `ANTHROPIC_MODEL` and `ANTHROPIC_EFFORT` so non-interactive deploys work.
+- `functions/package-lock.json` must include every functions dependency; regenerate with `cd functions && npm install --package-lock-only --workspaces=false`.
+- The callable needs public invoke on Cloud Run (the code itself rejects anyone not signed in): `gcloud run services add-iam-policy-binding assist --region us-central1 --project hookline-composer --member=allUsers --role=roles/run.invoker`.
+- Keep old build images from piling up: `firebase functions:artifacts:setpolicy --project hookline-composer`.
