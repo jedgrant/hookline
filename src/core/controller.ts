@@ -605,6 +605,11 @@ function applyField(el: { dataset: { field: string }; value: string }) {
     assignText(s, a, val, ["goal", "seed", "steer"]);
     return;
   }
+  if (root === "prefs") {
+    s.prefs ??= A.emptyPrefs();
+    if (a === "likes" || a === "dislikes") s.prefs[a] = val.slice(0, 600);
+    return;
+  }
   if (root === "analogy") {
     const item = s.analogies.find((c) => c.id === a);
     if (item) assignText(item, b, val, ["angle", "notes"]);
@@ -662,6 +667,12 @@ function applyField(el: { dataset: { field: string }; value: string }) {
     if (["say", "screen"].includes(b))
       beat.accepted = !!(beat.say.trim() && beat.screen.trim());
   }
+}
+// Learning: every explicit choice updates a small counter in the shared workspace.
+function taste(kind: string, name: string | undefined, chosen = true) {
+  if (!name) return;
+  s.prefs ??= A.emptyPrefs();
+  A.learn(s.prefs, kind, name, chosen);
 }
 function approachDefaults(v: Video) {
   const a = WorkspaceSeed.approaches[v.approach];
@@ -842,6 +853,13 @@ function actions(act: string, id: string) {
     case "useDirection": {
       const d = UI.directions[idx];
       if (!d) break;
+      UI.directions.forEach((o, n) => {
+        const chosen = n === idx;
+        taste("approach", o.approach, chosen);
+        taste("purpose", o.purpose, chosen);
+        taste("hookStyle", o.hookStyle, chosen);
+        if (chosen) taste("filming", o.filmingStyle);
+      });
       const item = M.video(M.idea(d.title), s.goal);
       item.angle = UI.about.trim();
       item.approach = d.approach;
@@ -892,6 +910,19 @@ function actions(act: string, id: string) {
       break;
     case "showAll":
       UI.showAll = !UI.showAll;
+      break;
+    case "passDirection": {
+      const d = UI.directions[idx];
+      if (!d) break;
+      taste("approach", d.approach, false);
+      taste("approach", d.approach, false);
+      taste("hookStyle", d.hookStyle, false);
+      UI.directions.splice(idx, 1);
+      if (UI.directions[0]) UI.directions[0].recommended = true;
+      break;
+    }
+    case "resetPrefs":
+      s.prefs = { ...A.emptyPrefs(), likes: s.prefs?.likes || "", dislikes: s.prefs?.dislikes || "" };
       break;
     case "purposeFilter":
       UI.purpose = UI.purpose === id ? "" : id;
@@ -1041,6 +1072,7 @@ function actions(act: string, id: string) {
         v.approach = id;
         v.beats = M.beats(id, v.hook);
         approachDefaults(v);
+        taste("approach", id);
       }
       break;
     case "confirmApproach":
@@ -1051,14 +1083,19 @@ function actions(act: string, id: string) {
       break;
     case "purpose":
       v.purpose = v.purpose === id ? "" : id;
+      if (v.purpose) taste("purpose", id);
       break;
     case "hookStyle":
       if (!HooklineLibrary.hookStyles[id]) break;
       v.hookStyle = id;
+      taste("hookStyle", id);
       setHookChoices(v);
       break;
     case "filmingStyle":
-      if (HooklineLibrary.filmingStyles[id]) v.filmingStyle = id;
+      if (HooklineLibrary.filmingStyles[id]) {
+        v.filmingStyle = id;
+        taste("filming", id);
+      }
       break;
     case "planShotsLocal": {
       const plan = A.planShots(v);
@@ -1081,6 +1118,9 @@ function actions(act: string, id: string) {
       if (!v.options) setHookChoices(v);
       v.hook = (v.options || [])[idx] || v.hook;
       if (v.optionStyles?.[idx]) v.hookStyle = v.optionStyles[idx];
+      taste("hookStyle", v.optionStyles?.[idx]);
+      s.prefs ??= A.emptyPrefs();
+      s.prefs.hooks = [...s.prefs.hooks.filter((h) => h !== v.hook), v.hook].slice(-5);
       if (v.beats[0]?.label === "Hook") {
         v.beats[0].say = v.hook;
         v.beats[0].accepted = true;
@@ -1128,6 +1168,9 @@ function actions(act: string, id: string) {
       const [i, ...name] = id.split("|");
       const beat = v.beats[Number(i)];
       if (!beat) break;
+      // Replacing a suggested shot counts against it; the replacement counts for.
+      if (beat.shotSource && beat.shotSource !== "manual") taste("shot", beat.shot, false);
+      taste("shot", name.join("|"));
       beat.shot = name.join("|");
       beat.shotSource = "manual";
       beat.shotReason = "";
@@ -1327,6 +1370,7 @@ function libraryBrief() {
     filmingStyles: Object.fromEntries(Object.entries(L.filmingStyles).map(([k, f]) => [k, f.description])),
   };
 }
+const assistCache = new Map<string, { at: number; out: Record<string, unknown> }>();
 async function claudeAction(act: string, id: string) {
   const v = video();
   const local = claudeActions[act];
@@ -1347,6 +1391,7 @@ async function claudeAction(act: string, id: string) {
           purpose: UI.purpose,
           library: libraryBrief(),
           voice: WorkspaceSeed.voice,
+          prefs: A.prefsSummary(),
         }
       : act === "planShots"
         ? {
@@ -1355,8 +1400,14 @@ async function claudeAction(act: string, id: string) {
             filmingStyles: HooklineLibrary.filmingStyles,
             rules: HooklineLibrary.rules,
             voice: WorkspaceSeed.voice,
+            prefs: A.prefsSummary(),
           }
-        : { video: v ? videoBrief(v) : null, hookStyles: Object.keys(HooklineLibrary.hookStyles), voice: WorkspaceSeed.voice };
+        : {
+            video: v ? videoBrief(v) : null,
+            hookStyles: Object.keys(HooklineLibrary.hookStyles),
+            voice: WorkspaceSeed.voice,
+            prefs: A.prefsSummary(),
+          };
   if (act === "directions" && !UI.about.trim()) {
     note("Say what the video is about first.", "error");
     return;
@@ -1364,7 +1415,15 @@ async function claudeAction(act: string, id: string) {
   UI.busy = act;
   render();
   try {
-    const out = (await session.assist!(act, input)) as Record<string, unknown>;
+    // Identical requests within 10 minutes reuse the last answer instead of spending tokens.
+    const key = act + JSON.stringify(input);
+    const hit = assistCache.get(key);
+    const out =
+      hit && Date.now() - hit.at < 600000
+        ? hit.out
+        : ((await session.assist!(act, input)) as Record<string, unknown>);
+    if (!hit || hit.out !== out) assistCache.set(key, { at: Date.now(), out });
+    if (assistCache.size > 30) assistCache.delete(assistCache.keys().next().value!);
     if (cloud !== session) return;
     const target = act === "directions" ? null : video();
     if (act === "directions" && Array.isArray(out.directions) && out.directions.length) {
@@ -1444,12 +1503,15 @@ async function claudeAction(act: string, id: string) {
     } else throw Error("Unexpected response");
     persist();
     note("Claude's suggestions are ready.", "success");
-  } catch {
+  } catch (error) {
     if (cloud !== session) return;
+    const e = error as { code?: string; message?: string };
+    const limited = String(e?.code || "").includes("resource-exhausted");
+    const why = limited ? (e.message || "Claude's usage limit is reached") + " " : "Claude is unavailable right now. ";
     if (local) {
       dispatch(local, id);
-      note("Claude is unavailable right now, so these are built-in suggestions.");
-    } else note("Claude is unavailable right now. Try again in a moment.", "error");
+      note(why + (limited ? "Using built-in suggestions." : "These are built-in suggestions."));
+    } else note(why + (limited ? "" : "Try again in a moment."), "error");
   } finally {
     UI.busy = "";
     render();
@@ -1577,6 +1639,7 @@ const hooklineStore = {
   library: HooklineLibrary,
   config: WorkspaceSeed,
 };
+A.usePrefs(() => s.prefs);
 window.HooklineStore = hooklineStore;
 persist();
 render();

@@ -24,10 +24,29 @@ Every Claude action maps to a built-in action (`claudeActions` in `src/core/cont
 ## Model settings
 
 - Model: **`claude-opus-5-5`**, effort **medium** (Jed's decision, see `planning/decisions/0003-ai-model.md`). Override with Functions params `ANTHROPIC_MODEL` / `ANTHROPIC_EFFORT`.
-- SDK: `@anthropic-ai/sdk`, `client.beta.messages.create` with `output_config: {effort, format: {type: "json_schema", schema}}`, `betas: ["server-side-fallback-2026-07-01"]`, `fallbacks: "default"`. Thinking is on by default for this model; do not send a `thinking` budget. Check `stop_reason === "refusal"`.
+- SDK: `@anthropic-ai/sdk`, `client.beta.messages.create` with `output_config: {effort, format: {type: "json_schema", schema}}`. Thinking is on by default for this model; do not send a `thinking` budget. Check `stop_reason === "refusal"`.
 - One JSON schema per kind in `functions/src/index.ts`; the client validates shapes again before using them.
 - Secret: `ANTHROPIC_API_KEY` (Firebase Functions secret). Never put keys in the client or repo.
-- Cost guard: membership check plus a monthly cap per workspace, `MONTHLY_GENERATION_LIMIT` (default 300).
+- Model lock: `ALLOWED_MODELS = ["claude-opus-5-5"]` and `ALLOWED_EFFORTS = ["low", "medium"]` in `functions/src/index.ts`. A param outside the list is ignored. No server-side model fallbacks; refusals fall back to built-in suggestions.
+
+## Token safeguards
+
+| Safeguard | Where | Default |
+| --- | --- | --- |
+| Output ceiling per kind (includes thinking) | `MAX_TOKENS` | 2,000–6,000 |
+| Input size | request check | 24,000 characters |
+| Per-user rate | `usage/{month}_{uid}` | 6 per minute, 60 per day (`USER_REQUESTS_PER_MINUTE`, `USER_REQUESTS_PER_DAY`) |
+| Workspace requests | `usage/{month}.requests` | 300 per month (`MONTHLY_GENERATION_LIMIT`) |
+| Workspace tokens | `usage/{month}.tokens` | 2,000,000 per month (`MONTHLY_TOKEN_LIMIT`); cache reads count at 10% |
+| Prompt caching | system prompt and library blocks | `cache_control: ephemeral` |
+| Repeat requests | browser `assistCache` | identical request reuses the answer for 10 minutes |
+| Cut-off answers | `stop_reason === "max_tokens"` | treated as a failure, built-in runs |
+
+Limits return `resource-exhausted`; the app says which limit and uses built-in suggestions. Usage per month (requests, input, output, cache-read tokens) is in Firestore under `workspaces/default/usage`.
+
+## Learning the creator's taste
+
+`s.prefs` (stored in the workspace's focus record) holds bounded counters `"kind:name" → [chosen, passed]` for purposes, approaches, hook styles, filming styles and shots, plus "I like" / "Avoid" notes and the last 5 chosen hooks. Counters halve past 30 so recent taste wins. `liking()` moves an approach about two places at most and only after 3 observations. `prefsSummary()` turns it into at most 700 characters that every Claude request carries as `prefs`. Account → "What Hookline has learned" shows it, lets the person edit the notes, and resets the counters.
 
 ## Prompts
 

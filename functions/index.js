@@ -40,8 +40,25 @@ var import_app = require("firebase-admin/app");
 var import_firestore = require("firebase-admin/firestore");
 (0, import_app.initializeApp)();
 const apiKey = (0, import_params.defineSecret)("ANTHROPIC_API_KEY");
+const ALLOWED_MODELS = ["claude-opus-5-5"];
+const ALLOWED_EFFORTS = ["low", "medium"];
 const model = (0, import_params.defineString)("ANTHROPIC_MODEL", { default: "claude-opus-5-5" });
 const effort = (0, import_params.defineString)("ANTHROPIC_EFFORT", { default: "medium" });
+const MAX_TOKENS = {
+  directions: 6e3,
+  planShots: 5e3,
+  askReview: 4e3,
+  draftScript: 4e3,
+  suggestHooks: 2500,
+  draftCaption: 2e3
+};
+const limits = {
+  perMinute: Number(process.env.USER_REQUESTS_PER_MINUTE || 6),
+  perDay: Number(process.env.USER_REQUESTS_PER_DAY || 60),
+  monthlyRequests: Number(process.env.MONTHLY_GENERATION_LIMIT || 300),
+  // Input + output tokens per workspace per month. Cache reads count at 10%.
+  monthlyTokens: Number(process.env.MONTHLY_TOKEN_LIMIT || 2e6)
+};
 const prompt = (name) => (0, import_node_fs.readFileSync)((0, import_node_path.join)(__dirname, "prompts", name + ".txt"), "utf8");
 const str = { type: "string" };
 const strs = { type: "array", items: str };
@@ -96,7 +113,6 @@ const schemas = {
   draftCaption: obj({ caption: str, cover: str })
 };
 const record = (value) => !!value && typeof value === "object" && !Array.isArray(value);
-const efforts = ["low", "medium", "high", "xhigh", "max"];
 const assist = (0, import_https.onCall)(
   { secrets: [apiKey], maxInstances: 3, timeoutSeconds: 90 },
   async (req) => {
@@ -108,39 +124,61 @@ const assist = (0, import_https.onCall)(
         "Workspace membership required."
       );
     const data = req.data;
-    if (!record(data) || typeof data.kind !== "string" || !schemas[data.kind] || JSON.stringify(data.input ?? null).length > 2e4)
+    if (!record(data) || typeof data.kind !== "string" || !schemas[data.kind] || JSON.stringify(data.input ?? null).length > 24e3)
       throw new import_https.HttpsError("invalid-argument", "Invalid suggestion request.");
     const kind = data.kind;
-    const usage = db.doc(
-      "workspaces/default/usage/" + (/* @__PURE__ */ new Date()).toISOString().slice(0, 7)
-    );
-    const cap = Number(process.env.MONTHLY_GENERATION_LIMIT || 300);
+    const now = /* @__PURE__ */ new Date();
+    const month = now.toISOString().slice(0, 7), day = now.toISOString().slice(0, 10), minute = now.toISOString().slice(0, 16);
+    const usage = db.doc("workspaces/default/usage/" + month);
+    const mine = db.doc("workspaces/default/usage/" + month + "_" + req.auth.uid);
     await db.runTransaction(async (tx) => {
-      const count = Number((await tx.get(usage)).data()?.requests || 0);
-      if (count >= cap)
-        throw new import_https.HttpsError(
-          "resource-exhausted",
-          "Monthly suggestion limit reached."
-        );
-      tx.set(usage, { requests: count + 1 }, { merge: true });
+      const [u, m] = [(await tx.get(usage)).data() || {}, (await tx.get(mine)).data() || {}];
+      if (Number(u.requests || 0) >= limits.monthlyRequests)
+        throw new import_https.HttpsError("resource-exhausted", "Monthly suggestion limit reached.");
+      if (Number(u.tokens || 0) >= limits.monthlyTokens)
+        throw new import_https.HttpsError("resource-exhausted", "Monthly token budget reached.");
+      const dayCount = m.day === day ? Number(m.dayCount || 0) : 0;
+      const minuteCount = m.minute === minute ? Number(m.minuteCount || 0) : 0;
+      if (dayCount >= limits.perDay)
+        throw new import_https.HttpsError("resource-exhausted", "Daily suggestion limit reached.");
+      if (minuteCount >= limits.perMinute)
+        throw new import_https.HttpsError("resource-exhausted", "Too many requests. Wait a minute.");
+      tx.set(usage, { requests: Number(u.requests || 0) + 1 }, { merge: true });
+      tx.set(mine, { day, dayCount: dayCount + 1, minute, minuteCount: minuteCount + 1 }, { merge: true });
     });
     const client = new import_sdk.default({ apiKey: apiKey.value(), maxRetries: 1 });
-    const level = efforts.includes(effort.value()) ? effort.value() : "medium";
+    const level = ALLOWED_EFFORTS.includes(effort.value()) ? effort.value() : "medium";
+    const modelId = ALLOWED_MODELS.includes(model.value()) ? model.value() : ALLOWED_MODELS[0];
+    if (modelId !== model.value())
+      console.warn("ANTHROPIC_MODEL is not allow-listed; using", modelId);
+    const input = { ...data.input };
+    const library = input.library ?? input.shots;
+    delete input.library;
+    if (kind === "planShots") delete input.shots;
+    const content = [];
+    if (library)
+      content.push({
+        type: "text",
+        text: JSON.stringify({ library }),
+        cache_control: { type: "ephemeral" }
+      });
+    content.push({ type: "text", text: JSON.stringify(input) });
     let response;
     try {
       response = await client.beta.messages.create(
         {
-          model: model.value(),
-          max_tokens: 8e3,
+          model: modelId,
+          max_tokens: MAX_TOKENS[kind] || 3e3,
           // Thinking is always on for Opus 5.5; effort sets its depth.
           output_config: {
             effort: level,
             format: { type: "json_schema", schema: schemas[kind] }
           },
-          betas: ["server-side-fallback-2026-07-01"],
-          fallbacks: "default",
-          system: prompt("system") + "\n\n" + prompt(kind),
-          messages: [{ role: "user", content: JSON.stringify(data.input) }]
+          system: [
+            { type: "text", text: prompt("system"), cache_control: { type: "ephemeral" } },
+            { type: "text", text: prompt(kind) }
+          ],
+          messages: [{ role: "user", content }]
         },
         { timeout: 8e4 }
       );
@@ -148,6 +186,19 @@ const assist = (0, import_https.onCall)(
       console.error("assist request failed", kind, error);
       throw new import_https.HttpsError("unavailable", "Suggestions are unavailable.");
     }
+    const used = response.usage;
+    const tokens = (used.input_tokens || 0) + (used.output_tokens || 0) + (used.cache_creation_input_tokens || 0) + Math.round((used.cache_read_input_tokens || 0) * 0.1);
+    await usage.set(
+      {
+        tokens: import_firestore.FieldValue.increment(tokens),
+        inputTokens: import_firestore.FieldValue.increment(used.input_tokens || 0),
+        outputTokens: import_firestore.FieldValue.increment(used.output_tokens || 0),
+        cacheReadTokens: import_firestore.FieldValue.increment(used.cache_read_input_tokens || 0)
+      },
+      { merge: true }
+    );
+    if (response.stop_reason === "max_tokens")
+      throw new import_https.HttpsError("data-loss", "Suggestion was cut off.");
     if (response.stop_reason === "refusal")
       throw new import_https.HttpsError("failed-precondition", "No suggestion for this.");
     const text = response.content.map((b) => b.type === "text" ? b.text : "").join("");

@@ -41,6 +41,14 @@ declare global {
     angle?: string;
     outline?: { label: string; line: string }[];
   }
+  // What Hookline has learned about the creator's taste. Counters only, bounded in size,
+  // so the summary sent to Claude stays a few hundred characters.
+  interface Prefs {
+    picks: Record<string, [number, number]>; // "kind:name" -> [chosen, passed over]
+    likes: string;
+    dislikes: string;
+    hooks: string[]; // last few hooks the creator chose, for voice
+  }
   type ShotFamily = "Establishing" | "Context" | "Subject" | "Detail" | "Reaction" | "Transition";
   interface LibraryPurpose {
     leaves: string;
@@ -218,6 +226,7 @@ declare global {
     seed: string;
     steer: string;
     shots?: string[];
+    prefs?: Prefs;
   }
   interface SeedFactory {
     idea: (title: string, domain?: string, source?: string) => Idea;

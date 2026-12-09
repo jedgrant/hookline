@@ -503,6 +503,11 @@ function applyField(el) {
     assignText(s, a, val, ["goal", "seed", "steer"]);
     return;
   }
+  if (root === "prefs") {
+    s.prefs ??= A.emptyPrefs();
+    if (a === "likes" || a === "dislikes") s.prefs[a] = val.slice(0, 600);
+    return;
+  }
   if (root === "analogy") {
     const item = s.analogies.find((c) => c.id === a);
     if (item) assignText(item, b, val, ["angle", "notes"]);
@@ -560,6 +565,11 @@ function applyField(el) {
     if (["say", "screen"].includes(b))
       beat.accepted = !!(beat.say.trim() && beat.screen.trim());
   }
+}
+function taste(kind, name, chosen = true) {
+  if (!name) return;
+  s.prefs ??= A.emptyPrefs();
+  A.learn(s.prefs, kind, name, chosen);
 }
 function approachDefaults(v) {
   const a = WorkspaceSeed.approaches[v.approach];
@@ -717,6 +727,13 @@ function actions(act, id) {
     case "useDirection": {
       const d = UI.directions[idx];
       if (!d) break;
+      UI.directions.forEach((o, n) => {
+        const chosen = n === idx;
+        taste("approach", o.approach, chosen);
+        taste("purpose", o.purpose, chosen);
+        taste("hookStyle", o.hookStyle, chosen);
+        if (chosen) taste("filming", o.filmingStyle);
+      });
       const item = M.video(M.idea(d.title), s.goal);
       item.angle = UI.about.trim();
       item.approach = d.approach;
@@ -764,6 +781,19 @@ function actions(act, id) {
       break;
     case "showAll":
       UI.showAll = !UI.showAll;
+      break;
+    case "passDirection": {
+      const d = UI.directions[idx];
+      if (!d) break;
+      taste("approach", d.approach, false);
+      taste("approach", d.approach, false);
+      taste("hookStyle", d.hookStyle, false);
+      UI.directions.splice(idx, 1);
+      if (UI.directions[0]) UI.directions[0].recommended = true;
+      break;
+    }
+    case "resetPrefs":
+      s.prefs = { ...A.emptyPrefs(), likes: s.prefs?.likes || "", dislikes: s.prefs?.dislikes || "" };
       break;
     case "purposeFilter":
       UI.purpose = UI.purpose === id ? "" : id;
@@ -908,6 +938,7 @@ function actions(act, id) {
         v.approach = id;
         v.beats = M.beats(id, v.hook);
         approachDefaults(v);
+        taste("approach", id);
       }
       break;
     case "confirmApproach":
@@ -918,14 +949,19 @@ function actions(act, id) {
       break;
     case "purpose":
       v.purpose = v.purpose === id ? "" : id;
+      if (v.purpose) taste("purpose", id);
       break;
     case "hookStyle":
       if (!HooklineLibrary.hookStyles[id]) break;
       v.hookStyle = id;
+      taste("hookStyle", id);
       setHookChoices(v);
       break;
     case "filmingStyle":
-      if (HooklineLibrary.filmingStyles[id]) v.filmingStyle = id;
+      if (HooklineLibrary.filmingStyles[id]) {
+        v.filmingStyle = id;
+        taste("filming", id);
+      }
       break;
     case "planShotsLocal": {
       const plan = A.planShots(v);
@@ -946,6 +982,9 @@ function actions(act, id) {
       if (!v.options) setHookChoices(v);
       v.hook = (v.options || [])[idx] || v.hook;
       if (v.optionStyles?.[idx]) v.hookStyle = v.optionStyles[idx];
+      taste("hookStyle", v.optionStyles?.[idx]);
+      s.prefs ??= A.emptyPrefs();
+      s.prefs.hooks = [...s.prefs.hooks.filter((h) => h !== v.hook), v.hook].slice(-5);
       if (v.beats[0]?.label === "Hook") {
         v.beats[0].say = v.hook;
         v.beats[0].accepted = true;
@@ -989,6 +1028,8 @@ function actions(act, id) {
       const [i, ...name] = id.split("|");
       const beat = v.beats[Number(i)];
       if (!beat) break;
+      if (beat.shotSource && beat.shotSource !== "manual") taste("shot", beat.shot, false);
+      taste("shot", name.join("|"));
       beat.shot = name.join("|");
       beat.shotSource = "manual";
       beat.shotReason = "";
@@ -1181,6 +1222,7 @@ function libraryBrief() {
     filmingStyles: Object.fromEntries(Object.entries(L.filmingStyles).map(([k, f]) => [k, f.description]))
   };
 }
+const assistCache = /* @__PURE__ */ new Map();
 async function claudeAction(act, id) {
   const v = video();
   const local = claudeActions[act];
@@ -1198,14 +1240,21 @@ async function claudeAction(act, id) {
     goal: s.goal,
     purpose: UI.purpose,
     library: libraryBrief(),
-    voice: WorkspaceSeed.voice
+    voice: WorkspaceSeed.voice,
+    prefs: A.prefsSummary()
   } : act === "planShots" ? {
     video: v ? videoBrief(v) : null,
     shots: HooklineLibrary.shotList.map((x) => ({ id: x.id, name: x.name, family: x.family, job: x.job, template: x.template })),
     filmingStyles: HooklineLibrary.filmingStyles,
     rules: HooklineLibrary.rules,
-    voice: WorkspaceSeed.voice
-  } : { video: v ? videoBrief(v) : null, hookStyles: Object.keys(HooklineLibrary.hookStyles), voice: WorkspaceSeed.voice };
+    voice: WorkspaceSeed.voice,
+    prefs: A.prefsSummary()
+  } : {
+    video: v ? videoBrief(v) : null,
+    hookStyles: Object.keys(HooklineLibrary.hookStyles),
+    voice: WorkspaceSeed.voice,
+    prefs: A.prefsSummary()
+  };
   if (act === "directions" && !UI.about.trim()) {
     note("Say what the video is about first.", "error");
     return;
@@ -1213,7 +1262,11 @@ async function claudeAction(act, id) {
   UI.busy = act;
   render();
   try {
-    const out = await session.assist(act, input);
+    const key2 = act + JSON.stringify(input);
+    const hit = assistCache.get(key2);
+    const out = hit && Date.now() - hit.at < 6e5 ? hit.out : await session.assist(act, input);
+    if (!hit || hit.out !== out) assistCache.set(key2, { at: Date.now(), out });
+    if (assistCache.size > 30) assistCache.delete(assistCache.keys().next().value);
     if (cloud !== session) return;
     const target = act === "directions" ? null : video();
     if (act === "directions" && Array.isArray(out.directions) && out.directions.length) {
@@ -1285,12 +1338,15 @@ async function claudeAction(act, id) {
     } else throw Error("Unexpected response");
     persist();
     note("Claude's suggestions are ready.", "success");
-  } catch {
+  } catch (error) {
     if (cloud !== session) return;
+    const e = error;
+    const limited = String(e?.code || "").includes("resource-exhausted");
+    const why = limited ? (e.message || "Claude's usage limit is reached") + " " : "Claude is unavailable right now. ";
     if (local) {
       dispatch(local, id);
-      note("Claude is unavailable right now, so these are built-in suggestions.");
-    } else note("Claude is unavailable right now. Try again in a moment.", "error");
+      note(why + (limited ? "Using built-in suggestions." : "These are built-in suggestions."));
+    } else note(why + (limited ? "" : "Try again in a moment."), "error");
   } finally {
     UI.busy = "";
     render();
@@ -1416,6 +1472,7 @@ const hooklineStore = {
   library: HooklineLibrary,
   config: WorkspaceSeed
 };
+A.usePrefs(() => s.prefs);
 window.HooklineStore = hooklineStore;
 persist();
 render();

@@ -25,7 +25,9 @@ Shared rules for every AI coding agent (Claude, Codex, others). Humans can follo
 ## Product rules
 
 - **Everything works without AI.** Every AI feature needs a built-in fallback in `src/core/assist.ts` or a manual path. See `docs/without-ai.md`.
-- **AI model:** `claude-opus-5-5`, effort medium, via the `assist` function only. No API keys in the client. See `docs/ai.md`.
+- **AI model:** `claude-opus-5-5` at medium effort, via the `assist` function only. Never Fable, and never switch to a newer or costlier model without Jed's written approval. The function enforces this with `ALLOWED_MODELS`; don't widen it. No server-side model fallbacks. No API keys in the client. See `docs/ai.md`.
+- **Token budget:** every AI feature must stay inside the safeguards in `docs/ai.md`: a per-kind `max_tokens`, effort no higher than medium, per-user rate limits, a monthly request and token cap, prompt caching for static text (system prompt, library), and the client's 10-minute repeat cache. Send only what the task needs: summaries and ids, never whole workspaces, full histories or raw records. A new AI kind needs its own schema, `MAX_TOKENS` entry and built-in fallback.
+- **Learning from the user:** preferences live in one small record (`s.prefs`): bounded counters of what was chosen or passed over, the person's own "I like / Avoid" notes, and the last 5 chosen hooks. Claude gets only `prefsSummary()` (700 characters max), never raw history. Built-in rules use the same counters, so learning works without AI. The person can see, edit and reset it in Account. Record a signal only for an explicit choice (use, pick, "Not for me", replacing a suggestion), not for views.
 - **Simple by default, deep on demand:** one main action per screen; extra detail in disclosures. See `docs/ux-flow.md`.
 - Preserve the Firestore record format, pending-write behavior and stored 8-stage model.
 

@@ -287,3 +287,31 @@ test("Opinion videos check that the hook takes a side, and the shot panel teache
   assert.match(make, /Filming style/);
   assert.match(make, /Learn this shot/);
 });
+
+test("Choices teach Hookline the creator's taste, compactly and reversibly", () => {
+  const { run } = setup();
+  const before = run('HooklineAssist.ranked("Saves").join("|")');
+  const idx = run('HooklineAssist.ranked("Saves").indexOf("Reaction")');
+  run('for (let i = 0; i < 6; i++) HooklineAssist.learn(s.prefs ??= HooklineAssist.emptyPrefs(), "approach", "Reaction", true)');
+  const after = run('HooklineAssist.ranked("Saves")');
+  assert.ok(after.indexOf("Reaction") < idx, "a liked approach moves up");
+  assert.ok(after.indexOf("Reaction") >= 5, "but not past the goal's best fits");
+  run('UI.about = "Outlines"; dispatch("directionsLocal"); dispatch("passDirection", "1")');
+  assert.equal(run("UI.directions.length"), 2);
+  run('s.prefs.likes = "short hooks\\npersonal stories"; s.prefs.hooks = ["a","b","c","d"]');
+  const summary = run("HooklineAssist.prefsSummary()");
+  assert.match(summary, /Often chooses approaches: Reaction/);
+  assert.match(summary, /Likes: short hooks; personal stories/);
+  assert.ok(summary.length <= 700);
+  run('dispatch("resetPrefs")');
+  assert.equal(run('HooklineAssist.ranked("Saves").join("|")'), before);
+  assert.equal(run("s.prefs.likes"), "short hooks\npersonal stories", "written notes survive a reset");
+});
+
+test("The AI function is locked to Opus 5.5 with capped effort and output", () => {
+  const src = fs.readFileSync("functions/src/index.ts", "utf8");
+  assert.match(src, /const ALLOWED_MODELS = \["claude-opus-5-5"\];/);
+  assert.match(src, /const ALLOWED_EFFORTS = \["low", "medium"\] as const;/);
+  assert.match(src, /max_tokens: MAX_TOKENS\[kind\]/);
+  assert.doesNotMatch(src, /claude-fable|fallbacks:/i, "no other model can run");
+});

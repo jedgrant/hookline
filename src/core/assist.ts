@@ -62,14 +62,66 @@ const HooklineAssist = (() => {
     return goalFit[goal] || goalFit.Saves;
   }
   // Every approach, best for the goal first, optionally only those serving a purpose.
+  // ---- Learned preferences -------------------------------------------------
+  // Each choice nudges a counter; nothing else is stored. Scores range -0.5..0.5 and only
+  // count once there are 3+ observations, so one click never reshapes suggestions.
+  let prefsSource: () => Prefs | undefined = () => undefined;
+  function usePrefs(get: () => Prefs | undefined) {
+    prefsSource = get;
+  }
+  function liking(kind: string, name: string) {
+    const [u, x] = prefsSource()?.picks?.[kind + ":" + name] || [0, 0];
+    return u + x < 3 ? 0 : (u + 1) / (u + x + 2) - 0.5;
+  }
+  function learn(p: Prefs, kind: string, name: string, chosen: boolean) {
+    if (!name) return;
+    const key = kind + ":" + name;
+    const c = (p.picks[key] ||= [0, 0]);
+    c[chosen ? 0 : 1]++;
+    // Decay: keep counts small so recent taste wins and the record stays tiny.
+    if (c[0] + c[1] > 30) {
+      c[0] = Math.round(c[0] / 2);
+      c[1] = Math.round(c[1] / 2);
+    }
+  }
+  function emptyPrefs(): Prefs {
+    return { picks: {}, likes: "", dislikes: "", hooks: [] };
+  }
+  // A compact profile for Claude (and for the Account page). Hard-capped in length.
+  function prefsSummary(p: Prefs | undefined = prefsSource(), max = 700): string {
+    if (!p) return "";
+    const kinds: Record<string, string> = { purpose: "kinds", approach: "approaches", hookStyle: "hook styles", filming: "filming styles", shot: "shots" };
+    const liked: string[] = [], avoided: string[] = [];
+    for (const [kind, label] of Object.entries(kinds)) {
+      const scored = Object.keys(p.picks)
+        .filter((k) => k.startsWith(kind + ":"))
+        .map((k) => {
+          const [u, x] = p.picks[k];
+          return { name: k.slice(kind.length + 1), s: u + x < 3 ? 0 : (u + 1) / (u + x + 2) - 0.5 };
+        });
+      const up = scored.filter((x) => x.s > 0.15).sort((a, b) => b.s - a.s).slice(0, 3).map((x) => x.name);
+      const down = scored.filter((x) => x.s < -0.15).sort((a, b) => a.s - b.s).slice(0, 3).map((x) => x.name);
+      if (up.length) liked.push(label + ": " + up.join(", "));
+      if (down.length) avoided.push(label + ": " + down.join(", "));
+    }
+    const lines = [
+      liked.length && "Often chooses " + liked.join("; ") + ".",
+      avoided.length && "Usually passes on " + avoided.join("; ") + ".",
+      p.likes.trim() && "Likes: " + p.likes.trim().replace(/\s*\n\s*/g, "; "),
+      p.dislikes.trim() && "Dislikes: " + p.dislikes.trim().replace(/\s*\n\s*/g, "; "),
+      p.hooks.length && "Hooks they picked: " + p.hooks.slice(-3).map((h) => "\u201c" + h + "\u201d").join(" "),
+    ].filter(Boolean) as string[];
+    const out = lines.join("\n");
+    return out.length > max ? out.slice(0, max - 1) + "\u2026" : out;
+  }
   function ranked(goal: string, purpose = "") {
     const fit = fitFor(goal);
+    const base = (n: string) => (fit.indexOf(n) < 0 ? 12 : fit.indexOf(n));
+    // Taste can move an approach about two places, never more.
+    const score = (n: string) => base(n) - 4 * liking("approach", n);
     return Object.keys(config.approaches)
       .filter((n) => !purpose || approachOf(n)!.purposes.includes(purpose))
-      .sort((x, y) => {
-        const ix = fit.indexOf(x), iy = fit.indexOf(y);
-        return (ix < 0 ? 99 : ix) - (iy < 0 ? 99 : iy);
-      });
+      .sort((x, y) => score(x) - score(y));
   }
   function writeHook(style: string, topic: string) {
     return (L.hookStyles[style] || L.hookStyles["Bold claim"]).write(clean(topic));
@@ -183,11 +235,13 @@ const HooklineAssist = (() => {
   // One hook per style: the chosen style first, then the approach's best styles, then others.
   function hookChoices(v: Pick<Video, "title" | "hook" | "approach" | "hookStyle">, count = 4) {
     const t = clean(v.title || "this");
+    const byTaste = (list: string[]) =>
+      [...list].sort((a, b) => liking("hookStyle", b) - liking("hookStyle", a));
     const styles = [
       ...(v.hookStyle ? [v.hookStyle] : []),
-      ...(approachOf(v.approach)?.hookStyles || []),
-      ...Object.keys(L.hookStyles),
-    ].filter((x, i, all) => all.indexOf(x) === i && L.hookStyles[x]);
+      ...byTaste(approachOf(v.approach)?.hookStyles || []),
+      ...byTaste(Object.keys(L.hookStyles)),
+    ].filter((x, i, all) => all.indexOf(x) === i && L.hookStyles[x] && liking("hookStyle", x) > -0.3);
     return styles
       .map((style) => ({ style, text: writeHook(style, t) }))
       .filter((h) => h.text !== v.hook)
@@ -365,7 +419,7 @@ const HooklineAssist = (() => {
           .map((s) => {
             const hits = s.keywords.filter((k) => new RegExp("\\b" + k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\b").test(text));
             const score =
-              hits.length * 2 + (style.shots.includes(s.id) ? 1.5 : 0) +
+              hits.length * 2 + (style.shots.includes(s.id) ? 1.5 : 0) + 2 * liking("shot", s.id) +
               (s.position.includes("middle") || s.position.includes("any") ? 0.5 : 0) +
               (s.position.includes("payoff") && /result|after|payoff/.test(text) ? 2 : 0);
             return { s, score, hits };
@@ -604,6 +658,11 @@ const HooklineAssist = (() => {
   return {
     goals,
     goalFit,
+    usePrefs,
+    learn,
+    liking,
+    emptyPrefs,
+    prefsSummary,
     ranked,
     purposeOf,
     directions,

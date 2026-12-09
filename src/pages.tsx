@@ -368,13 +368,18 @@ export function NewVideo({ state }: PageProps) {
                   ) : (
                     <p className="text-xs text-muted-foreground">{d.beats.join(" → ")}</p>
                   )}
-                  <Action
-                    act="useDirection"
-                    id={i}
-                    variant={d.recommended ? "default" : "outline"}
-                  >
-                    Use this
-                  </Action>
+                  <div className="row">
+                    <Action
+                      act="useDirection"
+                      id={i}
+                      variant={d.recommended ? "default" : "outline"}
+                    >
+                      Use this
+                    </Action>
+                    <Action act="passDirection" id={i} variant="ghost">
+                      Not for me
+                    </Action>
+                  </div>
                 </Section>
               ))}
             </div>
@@ -972,6 +977,7 @@ export function Account({ state }: PageProps) {
             <Feedback state={state} />
           </Section>
         )}
+        <Taste state={state} />
       </div>
     </>
   );
@@ -1005,5 +1011,38 @@ export function Team({ state }: PageProps) {
         </Section>
       </div>
     </>
+  );
+}
+
+// What Hookline has learned. Visible and editable, so a person stays in control.
+function Taste({ state }: PageProps) {
+  const p = state.s.prefs;
+  const summary = store().assist.prefsSummary(p, 2000);
+  return (
+    <Section
+      title="What Hookline has learned"
+      description="Your choices nudge which approaches, hook styles and shots come first. Claude gets this short summary too."
+    >
+      <p className="whitespace-pre-line text-sm text-muted-foreground">
+        {summary || "Nothing yet. Pick a few directions, hooks and shots and this fills in."}
+      </p>
+      <Field
+        label="I like"
+        path="prefs.likes"
+        value={p?.likes || ""}
+        type="area"
+        placeholder="One per line, e.g. short punchy hooks, personal stories, calm pacing"
+      />
+      <Field
+        label="Avoid"
+        path="prefs.dislikes"
+        value={p?.dislikes || ""}
+        type="area"
+        placeholder="One per line, e.g. clickbait, skits, the word hack"
+      />
+      <Action act="resetPrefs" variant="ghost">
+        Reset what it learned
+      </Action>
+    </Section>
   );
 }

@@ -7,12 +7,31 @@ import Anthropic from "@anthropic-ai/sdk";
 import { onCall, HttpsError } from "firebase-functions/v2/https";
 import { defineSecret, defineString } from "firebase-functions/params";
 import { initializeApp } from "firebase-admin/app";
-import { getFirestore } from "firebase-admin/firestore";
+import { getFirestore, FieldValue } from "firebase-admin/firestore";
 initializeApp();
 const apiKey = defineSecret("ANTHROPIC_API_KEY");
-// Project standard: Claude Opus 5.5 at medium effort (docs/ai.md).
+// Project standard: Claude Opus 5.5 at medium effort (docs/ai.md, AGENTS.md).
+// Cost safeguard: only allow-listed models run. Never Fable or newer, costlier models.
+const ALLOWED_MODELS = ["claude-opus-5-5"];
+const ALLOWED_EFFORTS = ["low", "medium"] as const;
 const model = defineString("ANTHROPIC_MODEL", { default: "claude-opus-5-5" });
 const effort = defineString("ANTHROPIC_EFFORT", { default: "medium" });
+// Output ceilings per request kind (thinking counts toward these).
+const MAX_TOKENS: Record<string, number> = {
+  directions: 6000,
+  planShots: 5000,
+  askReview: 4000,
+  draftScript: 4000,
+  suggestHooks: 2500,
+  draftCaption: 2000,
+};
+const limits = {
+  perMinute: Number(process.env.USER_REQUESTS_PER_MINUTE || 6),
+  perDay: Number(process.env.USER_REQUESTS_PER_DAY || 60),
+  monthlyRequests: Number(process.env.MONTHLY_GENERATION_LIMIT || 300),
+  // Input + output tokens per workspace per month. Cache reads count at 10%.
+  monthlyTokens: Number(process.env.MONTHLY_TOKEN_LIMIT || 2000000),
+};
 const prompt = (name: string) =>
   readFileSync(join(__dirname, "prompts", name + ".txt"), "utf8");
 const str = { type: "string" };
@@ -69,7 +88,6 @@ const schemas: Record<string, Record<string, unknown>> = {
 };
 const record = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === "object" && !Array.isArray(value);
-const efforts = ["low", "medium", "high", "xhigh", "max"] as const;
 export const assist = onCall<unknown>(
   { secrets: [apiKey], maxInstances: 3, timeoutSeconds: 90 },
   async (req) => {
@@ -87,42 +105,68 @@ export const assist = onCall<unknown>(
       !record(data) ||
       typeof data.kind !== "string" ||
       !schemas[data.kind] ||
-      JSON.stringify(data.input ?? null).length > 20000
+      JSON.stringify(data.input ?? null).length > 24000
     )
       throw new HttpsError("invalid-argument", "Invalid suggestion request.");
     const kind = data.kind;
-    const usage = db.doc(
-      "workspaces/default/usage/" + new Date().toISOString().slice(0, 7),
-    );
-    const cap = Number(process.env.MONTHLY_GENERATION_LIMIT || 300);
+    const now = new Date();
+    const month = now.toISOString().slice(0, 7),
+      day = now.toISOString().slice(0, 10),
+      minute = now.toISOString().slice(0, 16);
+    const usage = db.doc("workspaces/default/usage/" + month);
+    const mine = db.doc("workspaces/default/usage/" + month + "_" + req.auth.uid);
+    // Check every limit before spending anything.
     await db.runTransaction(async (tx) => {
-      const count = Number((await tx.get(usage)).data()?.requests || 0);
-      if (count >= cap)
-        throw new HttpsError(
-          "resource-exhausted",
-          "Monthly suggestion limit reached.",
-        );
-      tx.set(usage, { requests: count + 1 }, { merge: true });
+      const [u, m] = [(await tx.get(usage)).data() || {}, (await tx.get(mine)).data() || {}];
+      if (Number(u.requests || 0) >= limits.monthlyRequests)
+        throw new HttpsError("resource-exhausted", "Monthly suggestion limit reached.");
+      if (Number(u.tokens || 0) >= limits.monthlyTokens)
+        throw new HttpsError("resource-exhausted", "Monthly token budget reached.");
+      const dayCount = m.day === day ? Number(m.dayCount || 0) : 0;
+      const minuteCount = m.minute === minute ? Number(m.minuteCount || 0) : 0;
+      if (dayCount >= limits.perDay)
+        throw new HttpsError("resource-exhausted", "Daily suggestion limit reached.");
+      if (minuteCount >= limits.perMinute)
+        throw new HttpsError("resource-exhausted", "Too many requests. Wait a minute.");
+      tx.set(usage, { requests: Number(u.requests || 0) + 1 }, { merge: true });
+      tx.set(mine, { day, dayCount: dayCount + 1, minute, minuteCount: minuteCount + 1 }, { merge: true });
     });
     const client = new Anthropic({ apiKey: apiKey.value(), maxRetries: 1 });
-    const level = (efforts as readonly string[]).includes(effort.value())
-      ? (effort.value() as (typeof efforts)[number])
+    const level = (ALLOWED_EFFORTS as readonly string[]).includes(effort.value())
+      ? (effort.value() as (typeof ALLOWED_EFFORTS)[number])
       : "medium";
+    const modelId = ALLOWED_MODELS.includes(model.value()) ? model.value() : ALLOWED_MODELS[0];
+    if (modelId !== model.value())
+      console.warn("ANTHROPIC_MODEL is not allow-listed; using", modelId);
+    // The library rarely changes, so it goes first in its own cached block.
+    const input = { ...(data.input as Record<string, unknown>) };
+    const library = input.library ?? input.shots;
+    delete input.library;
+    if (kind === "planShots") delete input.shots;
+    const content: Anthropic.Beta.BetaTextBlockParam[] = [];
+    if (library)
+      content.push({
+        type: "text",
+        text: JSON.stringify({ library }),
+        cache_control: { type: "ephemeral" },
+      });
+    content.push({ type: "text", text: JSON.stringify(input) });
     let response;
     try {
       response = await client.beta.messages.create(
         {
-          model: model.value(),
-          max_tokens: 8000,
+          model: modelId,
+          max_tokens: MAX_TOKENS[kind] || 3000,
           // Thinking is always on for Opus 5.5; effort sets its depth.
           output_config: {
             effort: level,
             format: { type: "json_schema", schema: schemas[kind] },
           },
-          betas: ["server-side-fallback-2026-07-01"],
-          fallbacks: "default",
-          system: prompt("system") + "\n\n" + prompt(kind),
-          messages: [{ role: "user", content: JSON.stringify(data.input) }],
+          system: [
+            { type: "text", text: prompt("system"), cache_control: { type: "ephemeral" } },
+            { type: "text", text: prompt(kind) },
+          ],
+          messages: [{ role: "user", content }],
         },
         { timeout: 80000 },
       );
@@ -130,6 +174,25 @@ export const assist = onCall<unknown>(
       console.error("assist request failed", kind, error);
       throw new HttpsError("unavailable", "Suggestions are unavailable.");
     }
+    const used = response.usage;
+    const tokens =
+      (used.input_tokens || 0) +
+      (used.output_tokens || 0) +
+      (used.cache_creation_input_tokens || 0) +
+      Math.round((used.cache_read_input_tokens || 0) * 0.1);
+    await usage.set(
+      {
+        tokens: FieldValue.increment(tokens),
+        inputTokens: FieldValue.increment(used.input_tokens || 0),
+        outputTokens: FieldValue.increment(used.output_tokens || 0),
+        cacheReadTokens: FieldValue.increment(used.cache_read_input_tokens || 0),
+      },
+      { merge: true },
+    );
+    if (response.stop_reason === "max_tokens")
+      throw new HttpsError("data-loss", "Suggestion was cut off.");
+    // No server-side model fallback: a declined request falls back to the built-in
+    // suggestions in the browser instead of running on another model.
     if (response.stop_reason === "refusal")
       throw new HttpsError("failed-precondition", "No suggestion for this.");
     const text = response.content

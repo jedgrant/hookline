@@ -25,6 +25,8 @@ Status values: `todo`, `claimed (<agent>)`, `review`, `done`.
 
 ## Done
 
+- 2026-12-09 Token safeguards (model lock, caps, rate limits, caching) and learned taste with an Account view (Claude).
+
 - 2026-12-09 Composable video library (4 purposes, 17 approaches, 9 hook styles, 7 filming styles) and shot library (24 shots, Learn this shot panel, glossary), built-in and Claude (Claude).
 - 2026-12-09 Approaches Relatable moment and Drop in (Claude).
 
