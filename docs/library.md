@@ -14,6 +14,9 @@ A video combines four independent choices plus the goal. They are tags that comb
 | Hook style (9) | Defaulted from approach | `library.ts` → `hookStyles` (each has a built-in `write()`) | Plan, "Style" chips on the hook |
 | Filming style (7) | Defaulted from approach | `library.ts` → `filmingStyles` | Make, top of the step |
 | Shot (24, ids A1–F4) | Per beat | `library.ts` → `shotList` | Make, per beat; "Suggest shots" |
+| Format: Short video, Carousel, Long-form video, Text post | Yes (default Short video) | `library.ts` → `formats` (platforms, unit, needs shots / on-screen text / production, targets, aspect) | Plan, "The idea" |
+
+Format decides what Make asks for. Its `unit` names the pieces (beat, slide, section, paragraph); the data is the same list of beats. Format fit per approach is `formatFit` in `src/core/assist.ts`; it ranks with taste.
 
 Goal ranking for approaches is `goalFit` in `src/core/assist.ts` (editorial, not measured).
 

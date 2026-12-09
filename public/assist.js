@@ -3,6 +3,7 @@
 const HooklineAssist = (() => {
   const config = typeof WorkspaceSeed !== "undefined" ? WorkspaceSeed : require("./workspace.js");
   const L = typeof HooklineLibrary !== "undefined" ? HooklineLibrary : require("./library.js");
+  const M = typeof Hookline !== "undefined" ? Hookline : require("./model.js");
   const goals = ["Saves", "Shares", "Comments", "Follows"];
   const goalFit = {
     Saves: ["Checklist", "Mistakes to avoid", "Drop in", "Educational", "Result first", "Problem \u2192 solution", "Hot take"],
@@ -24,6 +25,7 @@ const HooklineAssist = (() => {
   };
   const words = (t) => (t || "").trim().split(/\s+/).filter(Boolean).length;
   const clean = (t) => t.trim().replace(/\s+/g, " ").replace(/[.!?…]+$/, "");
+  const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
   const lower = (t) => /^[A-Z][a-z]/.test(t) ? t[0].toLowerCase() + t.slice(1) : t;
   function shorten(t, max = 60) {
     const c = clean(t);
@@ -67,7 +69,7 @@ const HooklineAssist = (() => {
   }
   function prefsSummary(p = prefsSource(), max = 700) {
     if (!p) return "";
-    const kinds = { purpose: "kinds", approach: "approaches", hookStyle: "hook styles", filming: "filming styles", shot: "shots" };
+    const kinds = { purpose: "kinds", format: "formats", approach: "approaches", hookStyle: "hook styles", filming: "filming styles", shot: "shots" };
     const liked = [], avoided = [];
     for (const [kind, label] of Object.entries(kinds)) {
       const scored = Object.keys(p.picks).filter((k) => k.startsWith(kind + ":")).map((k) => {
@@ -84,6 +86,7 @@ const HooklineAssist = (() => {
       avoided.length && "Usually passes on " + avoided.join("; ") + ".",
       p.likes.trim() && "Likes: " + p.likes.trim().replace(/\s*\n\s*/g, "; "),
       p.dislikes.trim() && "Dislikes: " + p.dislikes.trim().replace(/\s*\n\s*/g, "; "),
+      p.reasons?.length && "Why they passed on things: " + p.reasons.slice(-5).join("; "),
       p.hooks.length && "Hooks they picked: " + p.hooks.slice(-3).map((h) => "\u201C" + h + "\u201D").join(" ")
     ].filter(Boolean);
     const out = lines.join("\n");
@@ -378,6 +381,86 @@ const HooklineAssist = (() => {
     const calm = /calm|quiet|morning|slow|feel/i.test(b.say + b.label);
     return s.template.replace("[subject]", "you").replace("[light]", calm ? "soft window light from the side" : "window light at 45\xB0").replace("[foreground]", "a mug or plant").replace("[place]", "your workspace").replace("[background]", "a lamp or shelf").replace("[surface]", "your desk").replace("[mood light]", "darker, moodier side light").replace("[key line]", shorten(b.say || b.label, 40)).replace("[text]", shorten(b.screen || b.say || b.label, 40));
   }
+  const formatFit = {
+    Checklist: ["Carousel", "Short video", "Text post"],
+    "Mistakes to avoid": ["Carousel", "Short video"],
+    Educational: ["Short video", "Carousel", "Long-form video"],
+    Comparison: ["Carousel", "Short video"],
+    "Before \u2192 after": ["Carousel", "Short video"],
+    "Hot take": ["Text post", "Short video"],
+    "Myth busting": ["Short video", "Carousel"],
+    Story: ["Short video", "Long-form video", "Text post"],
+    "Behind the scenes": ["Short video", "Long-form video"],
+    Experiment: ["Long-form video", "Short video"],
+    "Day in the life": ["Short video", "Long-form video"],
+    "Relatable moment": ["Short video", "Carousel", "Text post"],
+    "Drop in": ["Short video"],
+    "Result first": ["Short video", "Carousel"],
+    "Reply to a comment": ["Short video", "Text post"],
+    Reaction: ["Short video", "Text post"],
+    "Problem \u2192 solution": ["Short video", "Carousel"]
+  };
+  function formatsFor(approach) {
+    const list = formatFit[approach] || ["Short video"];
+    return [...list].sort((a, b) => liking("format", b) - liking("format", a));
+  }
+  function consultLocal(page, s, v) {
+    const recs = [];
+    const active = s.videos.filter((x) => !x.archived);
+    if (v && page === "Plan") {
+      const goal = v.goal || "Saves";
+      if (!v.approach) {
+        ranked(goal, v.purpose || "").slice(0, 3).forEach(
+          (a) => recs.push({ kind: "approach", value: a, label: a, why: approachOf(a).bestFor })
+        );
+        return { text: `Three ways to tell "${clean(v.title)}", best for a ${goal} goal first.`, recs };
+      }
+      const fit = formatsFor(v.approach);
+      const fmt = v.contentFormat || "Short video";
+      if (fit[0] !== fmt)
+        recs.push({ kind: "format", value: fit[0], label: "Make it a " + fit[0].toLowerCase(), why: `${v.approach} works well as a ${fit[0].toLowerCase()}. ${L.formats[fit[0]].description}` });
+      if (!v.hook.trim() || !tension.test(v.hook))
+        hookChoices(v, 2).forEach((h) => recs.push({ kind: "hook", value: h.text, label: h.text, why: h.style + ": " + L.hookStyles[h.style].description }));
+      planCheck(v).items.filter((i) => i.status !== "good" && i.fix?.field && i.fix.value).slice(0, 2).forEach((i) => recs.push({ kind: "field", field: i.fix.field, value: i.fix.value, label: i.fix.value, why: i.text }));
+      const missing = !words(v.audience) ? "who it's for" : !words(v.takeaway) ? "what they walk away with" : "";
+      return {
+        text: missing ? `Tell me ${missing} and my suggestions get sharper. Meanwhile:` : recs.length ? "A few ways to make this plan stronger:" : "The plan looks solid. Move on to Make when you're ready.",
+        recs
+      };
+    }
+    if (v && page === "Make") {
+      const f = L.formatOf(v);
+      if (v.beats.some((b) => !b.say.trim()))
+        recs.push({ kind: "act", value: "draftScript", label: `Draft the empty ${L.unitName(v, 2)}`, why: "A first pass you can edit, based on your approach and takeaway." });
+      if (f.needsShots && !v.filmingStyle) {
+        const fs = approachOf(v.approach)?.filming[0] || "Talking head";
+        recs.push({ kind: "filming", value: fs, label: "Film it as " + fs.toLowerCase(), why: L.filmingStyles[fs].description });
+      }
+      if (f.needsShots && v.beats.some((b) => !b.shot.trim()))
+        recs.push({ kind: "act", value: "planShots", label: "Suggest a shot for every beat", why: "Picks from the shot library and varies the framing." });
+      scriptCheck(v).items.filter((i) => i.status === "warn" && i.fix?.field && i.fix.value).slice(0, 2).forEach((i) => recs.push({ kind: "field", field: i.fix.field, value: i.fix.value, label: i.fix.label, why: i.text }));
+      return { text: recs.length ? `Next for this ${f.unit === "slide" ? "carousel" : f.unit === "paragraph" ? "post" : "video"}:` : "The script is in good shape.", recs };
+    }
+    if (v && page === "Post") {
+      if (v.platforms.some((p2) => !v.captions[p2]?.trim()))
+        recs.push({ kind: "act", value: "draftCaption", label: "Draft the caption from the script", why: "Hook, takeaway and a call to action that matches your goal." });
+      if (!v.platforms.every((p2) => v.delivery?.[p2]?.slot))
+        recs.push({ kind: "act", value: "scheduleAll", label: "Schedule it for the next open evening", why: "Keeps one post per day on your calendar." });
+      return { text: recs.length ? "To get this out the door:" : "Everything's set to post.", recs };
+    }
+    if (page === "Ideas") {
+      const linked = new Set(active.map((x) => x.ideaId));
+      s.bank.filter((c) => !c.archived && !linked.has(c.id) && ideaReady(c)).slice(0, 3).forEach((c) => recs.push({ kind: "develop", value: c.id, label: "Start: " + c.title, why: "It already has an angle, so it's quick to plan." }));
+      return { text: recs.length ? "Ideas that are ready to become videos:" : "Capture a few ideas with a line of detail each, and I'll tell you which are ready.", recs };
+    }
+    active.filter((x) => M.phase(x) !== "Posted").slice(0, 3).forEach((x) => {
+      const n = M.nextStep(x);
+      recs.push({ kind: "open", value: x.id, label: `${n.label}: ${clean(x.title)}`, why: `It's in ${M.phase(x)}.` });
+    });
+    const p = pick(s);
+    if (p?.kind === "idea") recs.push({ kind: "develop", value: p.id, label: "Start: " + p.title, why: p.reason });
+    return { text: recs.length ? "Where I'd put your time next:" : "Nothing in progress. Start a video or capture an idea.", recs };
+  }
   function shotNotes(v) {
     const notes = [];
     let talk = 0;
@@ -409,13 +492,29 @@ const HooklineAssist = (() => {
         text: "The first line isn't your hook",
         fix: { label: "Use the hook", field: "beat.0.say", value: v.hook }
       });
+    const f = L.formatOf(v);
+    const Unit = L.unitName(v);
+    if (f.slides) {
+      const [lo, hi] = f.slides;
+      if (v.beats.length < lo || v.beats.length > hi)
+        items.push({ id: "count", status: "warn", text: `${v.beats.length} slides; ${lo}\u2013${hi} usually works best` });
+      v.beats.forEach((b, i) => {
+        if (words(b.say) > (f.wordsPerUnit || 30))
+          items.push({ id: "long-" + b.uid, status: "warn", text: `Slide ${i + 1} has ${words(b.say)} words`, detail: `Keep each slide under ${f.wordsPerUnit} words so it reads in a glance.` });
+      });
+    }
+    if (f.chars) {
+      const n = v.beats.reduce((t, b) => t + b.say.length, 0);
+      if (n > f.chars) items.push({ id: "chars", status: "warn", text: `${n} characters; posts over ${f.chars} get cut off behind "see more"` });
+    }
     v.beats.forEach((b, i) => {
+      if (!f.targetSeconds) return;
       const secs = Number(b.seconds) || 5, spoken = words(b.say) / 2.5;
       if (spoken > secs * 1.25)
         items.push({
           id: "long-" + b.uid,
           status: "warn",
-          text: `Beat ${i + 1} runs long`,
+          text: `${cap(Unit)} ${i + 1} runs long`,
           detail: `About ${Math.round(spoken)}s of speech for a ${secs}s slot. Trim it to one sentence.`
         });
     });
@@ -437,22 +536,24 @@ const HooklineAssist = (() => {
           value: (last.say.trim() ? clean(last.say) + ". " : "") + ctaLine[goal]
         }
       });
-    const empty = v.beats.filter((b) => !b.say.trim() || !b.screen.trim()).length;
+    const written = (b) => !!b.say.trim() && (!f.needsScreen || !!b.screen.trim());
+    const empty = v.beats.filter((b) => !written(b)).length;
     if (empty)
       items.push({
         id: "empty",
         status: "todo",
-        text: `${empty} beat${empty > 1 ? "s" : ""} still need words`
+        text: `${empty} ${L.unitName(v, empty)} still need words`
       });
-    const review = v.beats.filter((b) => b.say.trim() && b.screen.trim() && !b.accepted).length;
+    const review = v.beats.filter((b) => written(b) && !b.accepted).length;
     if (review)
       items.push({
         id: "review",
         status: "todo",
-        text: `${review} drafted beat${review > 1 ? "s" : ""} not reviewed yet`,
+        text: `${review} drafted ${L.unitName(v, review)} not reviewed yet`,
         fix: { label: "Mark all reviewed", act: "acceptAll" }
       });
-    const noShot = v.beats.filter((b) => !b.shot.trim()).length;
+    const noShot = f.needsShots ? v.beats.filter((b) => !b.shot.trim()).length : 0;
+    if (!f.needsShots) return report(items, "script");
     if (noShot)
       items.push({
         id: "shots",
@@ -569,6 +670,8 @@ const HooklineAssist = (() => {
     writeHook,
     planShots,
     shotNotes,
+    formatsFor,
+    consultLocal,
     beatLine,
     tensionHook,
     planCheck,

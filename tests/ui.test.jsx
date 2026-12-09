@@ -151,11 +151,13 @@ test("Plan shows recommended approaches first, and every approach on request", (
   const id = a.run("s.videos[0].id");
   a.ctx.location.hash = "#video/" + id + "/Plan";
   let html = a.render();
-  assert.match(html, /Recommended for Saves/);
   const shown = (h) => (h.match(/aria-label="Select /g) || []).length;
-  assert.ok(shown(html) <= 4);
+  // A chosen approach collapses the list to that one card.
+  assert.equal(shown(html), 1);
+  assert.match(html, />Show other approaches</);
   window.HooklineStore.dispatch("showAll");
   html = a.render();
+  assert.match(html, /Recommended for Saves/);
   const names = Object.keys(window.HooklineStore.config.approaches);
   const positions = names.map((name) => html.indexOf('aria-label="Select ' + name + '"'));
   assert.ok(positions.every((p) => p >= 0), "every approach is listed");
@@ -163,7 +165,7 @@ test("Plan shows recommended approaches first, and every approach on request", (
   assert.ok(html.indexOf('aria-label="Select ' + best + '"') <= Math.min(...positions.filter((p, i) => names[i] !== a.run("s.videos[0].approach"))));
   a.ctx.location.hash = "#video/" + id + "/Make";
   const make = a.render();
-  assert.match(make, /Script check/);
+  assert.match(make, /Script and shots/);
   assert.match(make, /Edits save automatically/);
   assert.doesNotMatch(make, />Accept<|>Accept all drafts</);
 });
@@ -174,6 +176,7 @@ test("Plan check flags a hook without tension and applies the fix", () => {
   const report = a.run("A.planCheck(s.videos[2])");
   const hook = report.items.find((i) => i.id === "hook");
   assert.equal(hook.status, "warn");
+  window.HooklineStore.dispatch("consultOpen");
   assert.match(a.render(), /has no tension/);
   window.HooklineStore.dispatch("applyFix", "plan|hook");
   assert.equal(a.run("s.videos[2].hook"), hook.fix.value);
@@ -329,4 +332,73 @@ test("Cloud writes drop undefined values but keep Firestore sentinels", () => {
   const out = c.d({ a: undefined, b: { c: undefined, d: 1 }, e: [1, undefined], t: new Sentinel() });
   assert.equal(JSON.stringify(out), '{"b":{"d":1},"e":[1],"t":{}}');
   assert.ok(out.t instanceof Sentinel);
+});
+test("Format changes what Make asks for: slides for a carousel, paragraphs for a text post", () => {
+  const a = setup();
+  const id = a.run("s.videos[0].id");
+  a.ctx.location.hash = "#video/" + id + "/Plan";
+  window.HooklineStore.dispatch("contentFormat", "Carousel");
+  assert.equal(a.run("s.videos[0].contentFormat"), "Carousel");
+  assert.equal(a.run("s.videos[0].platforms.join()"), "Instagram,LinkedIn,TikTok");
+  assert.equal(a.run("s.videos[0].format"), "4:5");
+  a.ctx.location.hash = "#video/" + id + "/Make";
+  const make = a.render();
+  assert.match(make, /<h2[^>]*>Slides<\/h2>/);
+  assert.match(make, />Headline</);
+  assert.doesNotMatch(make, /Suggest shots|Filming style/);
+  a.run("s.videos[0].markFilmed=false;s.videos[0].beats.forEach(b=>{b.say='Line';b.screen='Title';b.accepted=true;b.shot=''})");
+  assert.equal(a.run("M.checks(s.videos[0]).shots"), true);
+  assert.match(a.run("M.nextStep(s.videos[0]).label"), /^Design \d+ slides$/);
+  window.HooklineStore.dispatch("contentFormat", "Text post");
+  assert.equal(a.run("s.videos[0].platforms.join()"), "LinkedIn,X,Threads");
+  a.run("s.videos[0].beats.forEach(b=>{b.screen='';b.accepted=false})");
+  window.HooklineStore.dispatch("acceptAll");
+  assert.equal(a.run("s.videos[0].beats.every(b=>b.accepted)"), true);
+  const c = a.run("M.checks(s.videos[0])");
+  assert.equal(c.filmed && c.edited && c.cover, true);
+});
+test("Consultant suggests for the page, applies a pick, and remembers why one was passed", () => {
+  const a = setup();
+  a.run("globalThis.t=M.video(M.idea('Outlining a novel'));t.audience='New novelists';t.takeaway='A one-page outline';s.videos.unshift(t)");
+  const id = a.run("t.id");
+  a.ctx.location.hash = "#video/" + id + "/Plan";
+  window.HooklineStore.dispatch("consultOpen");
+  const live = a.run("window.HooklineStore.helpers.liveConsult()");
+  assert.ok(live.recs.length >= 2 && live.recs.every((r) => r.kind === "approach"));
+  assert.match(a.render(), />Use this</);
+  const passed = live.recs[1].value;
+  window.HooklineStore.dispatch("consultDiscard", "live|r1");
+  const mid = a.run("t.consult[0].id");
+  assert.equal(a.run("t.consult[0].recs[1].status"), "discarded");
+  assert.match(a.render(), /What made it a no/);
+  window.HooklineStore.dispatch("consultReason", mid + "|r1|Not my style");
+  assert.match(a.run("s.prefs.reasons.join()"), /Passed on .+: Not my style/);
+  assert.match(a.run("A.prefsSummary()"), /Not my style/);
+  window.HooklineStore.dispatch("consultAccept", mid + "|r0");
+  assert.equal(a.run("t.approach"), live.recs[0].value);
+  assert.ok(a.run("t.beats.length") > 0);
+  // Asking again never brings back what was passed on.
+  window.HooklineStore.dispatch("consultRefresh");
+  const all = a.run("t.consult.slice(1).flatMap(m=>m.recs||[]).map(r=>r.kind+'|'+r.value)");
+  assert.ok(!all.includes("approach|" + passed));
+  // Without Claude, a question gets a built-in answer instead of an error.
+  window.HooklineStore.setField("ui.consultInput", "What next?");
+  window.HooklineStore.dispatch("consultAsk");
+  assert.equal(a.run("t.consult.at(-2).role"), "user");
+  assert.match(a.run("t.consult.at(-1).text"), /Sign in to chat with Claude/);
+});
+test("Consultant only applies whitelisted changes", () => {
+  const a = setup();
+  const id = a.run("s.videos[0].id");
+  a.ctx.location.hash = "#video/" + id + "/Plan";
+  a.run(
+    "s.videos[0].consult=[{id:'m1',role:'assistant',text:'x',at:'',recs:[{id:'r0',kind:'field',field:'s.goal',value:'Hacked',label:'x',why:'',status:'open'},{id:'r1',kind:'act',value:'archiveVideo',label:'x',why:'',status:'open'},{id:'r2',kind:'field',field:'v.takeaway',value:'Write one page',label:'x',why:'',status:'open'}]}]",
+  );
+  const goal = a.run("s.goal");
+  window.HooklineStore.dispatch("consultAccept", "m1|r0");
+  window.HooklineStore.dispatch("consultAccept", "m1|r1");
+  window.HooklineStore.dispatch("consultAccept", "m1|r2");
+  assert.equal(a.run("s.goal"), goal);
+  assert.equal(a.run("!!s.videos[0].archived"), false);
+  assert.equal(a.run("s.videos[0].takeaway"), "Write one page");
 });

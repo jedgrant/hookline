@@ -17,6 +17,7 @@ import {
 import { Home, NewVideo, Bank, Videos, Search, Account, Team } from "./pages";
 import { VideoWorkspace } from "./video";
 import { IdeaEditor } from "./components/idea-editor";
+import { Consultant } from "./components/consultant";
 import { Action, LinkButton, store } from "./components/shared";
 import {
   Home as HomeIcon,
@@ -124,7 +125,12 @@ export function App() {
       >
         Skip navigation
       </a>
-      <div className="min-h-screen md:grid md:grid-cols-[224px_minmax(0,1fr)]">
+      <div
+        className={
+          "min-h-screen md:grid md:grid-cols-[224px_minmax(0,1fr)] " +
+          (state.UI.consultOpen ? "xl:grid-cols-[224px_minmax(0,1fr)_360px]" : "xl:grid-cols-[224px_minmax(0,1fr)_auto]")
+        }
+      >
         <aside className="border-b md:border-b-0 md:border-r bg-card md:sticky md:top-0 md:h-screen p-4 flex flex-col gap-6">
           <div className="flex items-center justify-between">
             <a
@@ -286,6 +292,11 @@ export function App() {
             </ErrorBoundary>
           )}
         </main>
+        {!state.connecting && (
+          <ErrorBoundary area="consultant" key={"consult-" + state.route.slice(0, 2).join("/")}>
+            <Consultant state={state} />
+          </ErrorBoundary>
+        )}
       </div>
       {state.editorDraft && (
         <IdeaEditor
@@ -320,7 +331,7 @@ export function App() {
         </AlertDialogContent>
       </AlertDialog>
       <Toaster
-        position="bottom-right"
+        position="bottom-center"
         closeButton
         visibleToasts={2}
         toastOptions={{ className: "text-sm" }}

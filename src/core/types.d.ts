@@ -48,6 +48,26 @@ declare global {
     likes: string;
     dislikes: string;
     hooks: string[]; // last few hooks the creator chose, for voice
+    reasons?: string[]; // last few "why I passed" notes, short
+  }
+  interface ConsultRec {
+    id: string;
+    kind: string; // approach | hookStyle | hook | format | filming | purpose | shots | idea | field
+    value: string;
+    label: string;
+    why: string;
+    field?: string;
+    status: "open" | "accepted" | "discarded";
+    reason?: string;
+  }
+  interface ConsultMessage {
+    id: string;
+    role: "assistant" | "user";
+    text: string;
+    recs?: ConsultRec[];
+    source?: AssistSource;
+    page?: string;
+    at: string;
   }
   type ShotFamily = "Establishing" | "Context" | "Subject" | "Detail" | "Reaction" | "Transition";
   interface LibraryPurpose {
@@ -59,6 +79,22 @@ declare global {
     description: string;
     example: string;
     write: (topic: string) => string;
+  }
+  interface LibraryFormat {
+    description: string;
+    platforms: string[];
+    unit: "beat" | "slide" | "section" | "paragraph";
+    needsShots: boolean;
+    needsScreen: boolean;
+    production: boolean;
+    targetSeconds?: number;
+    slides?: [number, number];
+    wordsPerUnit?: number;
+    chars?: number;
+    aspect?: string;
+    makeVerb: string;
+    doneLabel: string;
+    cutLabel: string;
   }
   interface LibraryFilmingStyle {
     description: string;
@@ -179,6 +215,8 @@ declare global {
     purpose?: string;
     hookStyle?: string;
     filmingStyle?: string;
+    contentFormat?: string;
+    consult?: ConsultMessage[];
     optionStyles?: string[];
     shotNotes?: string[];
     platforms: string[];
@@ -294,6 +332,9 @@ declare global {
     purpose: string;
     learn: string;
     skipPick: number;
+    consultLog: Record<string, ConsultMessage[]>;
+    consultInput: string;
+    consultOpen: boolean;
   }
   type AppState = ReturnType<typeof hooklineStore.read>;
   interface PageProps {

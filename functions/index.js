@@ -50,7 +50,8 @@ const MAX_TOKENS = {
   askReview: 4e3,
   draftScript: 4e3,
   suggestHooks: 2500,
-  draftCaption: 2e3
+  draftCaption: 2e3,
+  consult: 3e3
 };
 const limits = {
   perMinute: Number(process.env.USER_REQUESTS_PER_MINUTE || 6),
@@ -110,7 +111,20 @@ const schemas = {
     notes: strs
   }),
   draftScript: obj({ lines: strs, screens: strs }),
-  draftCaption: obj({ caption: str, cover: str })
+  draftCaption: obj({ caption: str, cover: str }),
+  consult: obj({
+    reply: str,
+    recs: {
+      type: "array",
+      items: obj({
+        kind: { type: "string", enum: ["approach", "format", "hookStyle", "hook", "filming", "purpose", "field", "act", "open", "develop", "idea"] },
+        value: str,
+        label: str,
+        why: str,
+        field: str
+      })
+    }
+  })
 };
 const record = (value) => !!value && typeof value === "object" && !Array.isArray(value);
 const assist = (0, import_https.onCall)(

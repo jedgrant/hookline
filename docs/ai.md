@@ -19,7 +19,17 @@ Every Claude action maps to a built-in action (`claudeActions` in `src/core/cont
 | `draftScript` | `draftScriptLocal` | Draft empty beats |
 | `draftCaption` | `draftCaptionLocal` | Caption from the script |
 | `planShots` | `planShotsLocal` | One library shot per beat, with direction and reason |
-| `askReview` | built-in plan check stays visible | "Get Claude's feedback" on a plan |
+| `askReview` | built-in plan check stays visible | Plan feedback (no button since the consultant; kept for later use) |
+| `consult` | `consultLocal` | The consultant panel: a short reply plus up to 4 one-tap recommendations for the current page |
+
+## Consultant
+
+A right-hand panel on every page (`src/components/consultant.tsx`). It knows the page, the open video (format, step, readiness checks) and the pipeline (`progressBrief()`), and shows recommendations the person can **Use** or say **Not this** to. After "Not this" it asks why with chips (Not my style, Wrong for this audience, Done it before, Too generic) or a few words; the answer is optional.
+
+- Built-in first: with no stored message for the page, the panel shows `consultLocal()` output computed on the fly (no write, no tokens). Claude is called only when the person presses "Ask Claude about this page" or sends a message.
+- Recommendations are data, never code. Kinds: approach, format, hookStyle, hook, filming, purpose, field (only `v.audience`, `v.takeaway`, `v.hook`, `v.title`), act (only draftScript, planShots, draftCaption, scheduleAll, acceptAll), open, develop, idea. `validRec()` checks every Claude rec against the library and these lists; `applyRec()` applies them through the same actions as the UI, so Undo works.
+- Chat history: kept on the video (`v.consult`, last 12 messages) or in memory for other pages. Claude gets the last 6 messages trimmed to 300 characters, with each rec's label, status and reason.
+- Memory: "Use" and "Not this" update the taste counters for library kinds (approach, format, hook style, filming, purpose). A reason is saved to `s.prefs.reasons` as "Passed on <label>: <reason>" (100 characters max, last 8 kept) and the last 5 go into `prefsSummary()`. A passed recommendation is never shown again in that chat.
 
 ## Model settings
 
@@ -46,7 +56,7 @@ Limits return `resource-exhausted`; the app says which limit and uses built-in s
 
 ## Learning the creator's taste
 
-`s.prefs` (stored in the workspace's focus record) holds bounded counters `"kind:name" → [chosen, passed]` for purposes, approaches, hook styles, filming styles and shots, plus "I like" / "Avoid" notes and the last 5 chosen hooks. Counters halve past 30 so recent taste wins. `liking()` moves an approach about two places at most and only after 3 observations. `prefsSummary()` turns it into at most 700 characters that every Claude request carries as `prefs`. Account → "What Hookline has learned" shows it, lets the person edit the notes, and resets the counters.
+`s.prefs` (stored in the workspace's focus record) holds bounded counters `"kind:name" → [chosen, passed]` for purposes, formats, approaches, hook styles, filming styles and shots, the last 8 "why I passed" reasons from the consultant, plus "I like" / "Avoid" notes and the last 5 chosen hooks. Counters halve past 30 so recent taste wins. `liking()` moves an approach about two places at most and only after 3 observations. `prefsSummary()` turns it into at most 700 characters that every Claude request carries as `prefs`. Account → "What Hookline has learned" shows it, lets the person edit the notes, and resets the counters.
 
 ## Prompts
 

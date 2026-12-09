@@ -17,11 +17,17 @@ Sidebar: **New video** button, **Search** (⌘K / Ctrl+K), then **Home**, **Idea
 | Videos | Board (Plan / Make / Post / Posted), Calendar (drag to schedule), List; filters in a disclosure | `Videos`, `CalendarView` in `src/pages.tsx` |
 | Video workspace | Three steps; opens on the step `nextStep()` points to | `src/video.tsx` |
 
+## Consultant panel
+
+Right-hand panel on every page (open by default on wide screens, a "Consultant" button on narrow ones; the choice is remembered). Top: where things stand (format, step, next step, "n/7 ready"; tap for the step's checklist with one-click fixes). Middle: chat with recommendation cards (Use this / Not this, then an optional "why"). Bottom: "Suggest for this page" (or "Ask Claude about this page" when signed in) and a message box. With Suggestions off it shows only the checklist.
+
 ## Video workspace
 
-- **Plan**: The idea (title, who it's for, takeaway, goal, topic) → How you'll tell it (purpose chips, recommended approaches for the goal and purpose, "See all") → Your hook (style chips, labeled options, steer, new options). Analogy and Platforms & dates are collapsed. **Plan check** panel underneath, with one-click fixes and "Get Claude's feedback".
-- **Make**: filming style (with "Suggest shots" and the filming glossary), runtime bar vs 30s, "Draft empty beats", one card per beat (spoken line, on-screen text, shot), **Script check**, shoot list.
-- **Post**: caption (all platforms or per platform), "Draft caption from script", cover, "Schedule <next open slot>", per-platform time and link, auto-ticking "Ready to post?" list, filming/editing confirmations.
+Single column; checks live in the consultant panel. Sections collapse once decided: after an approach is picked only its card shows ("Show other approaches"), and after a hook is set the styles and options hide ("Show other hooks").
+
+- **Plan**: The idea (title, who it's for, takeaway, goal, topic, **Format**) → How you'll tell it (purpose chips, recommended approaches) → Your hook (style chips, labeled options, steer, new options). Analogy and Platforms & dates (incl. aspect ratio) are collapsed.
+- **Make** depends on the format (`library.formats`): Short video and Long-form get filming style, "Suggest shots", a runtime bar (30 s or 10 min), beat or section cards and a shoot list; Carousel gets slide cards (headline, body text, visual) and a "5–10 slides" meter; Text post gets paragraph cards and a character count. "Draft empty …", Mark designed / Mark filmed.
+- **Post**: caption (all platforms or per platform), "Draft caption from script", production (raw footage, final cut or exported slides; not for text posts), cover (video formats only), "Schedule <next open slot>", per-platform time and link.
 - Header: Brief (printable) and an overflow menu (History, Archive). "Video details" holds blocked reason and editor notes.
 
 ## Copy rules

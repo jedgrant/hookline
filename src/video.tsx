@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { CircleHelp, ArrowRight, ArrowLeft, Check, CheckCircle2, Circle, FileText, Sparkles, Loader2 } from "lucide-react";
+import { CircleHelp, ArrowRight, ArrowLeft, Check, FileText, Sparkles, Loader2 } from "lucide-react";
 import { Tooltip, TooltipTrigger, TooltipContent } from "./components/ui/tooltip";
 import { Button } from "./components/ui/button";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "./components/ui/select";
@@ -16,8 +16,6 @@ import {
   LinkButton,
   Audit,
   OverflowMenu,
-  AiLabel,
-  CheckList,
   store,
 } from "./components/shared";
 import { ShotPicker, LearnDialog, shotLabel } from "./components/shot-learn";
@@ -52,7 +50,14 @@ function Plan({ v, state }: VideoProps) {
   const L = store().library;
   const fit = A.ranked(v.goal || "Saves", v.purpose || "");
   const all = UI.showAll ? fit : fit.slice(0, 3);
-  const shown = [...new Set([...(v.approach && config.approaches[v.approach] ? [v.approach] : []), ...all])];
+  // Once an approach is picked, only that card shows until the creator asks for the rest.
+  const picked = !!(v.approach && config.approaches[v.approach]);
+  const compact = picked && !UI.showAll;
+  const shown = compact ? [v.approach] : [...new Set([...(picked ? [v.approach] : []), ...all])];
+  const [moreHooks, setMoreHooks] = useState(false);
+  const hookCompact = !!v.hook.trim() && !moreHooks;
+  const fmt = v.contentFormat || "Short video";
+  const fmtFit = v.approach ? A.formatsFor(v.approach) : [];
   const choices = A.hookChoices(v, 4);
   const options = v.options || choices.map((c) => c.text);
   const optionStyles = v.options ? v.optionStyles || [] : choices.map((c) => c.style);
@@ -68,9 +73,8 @@ function Plan({ v, state }: VideoProps) {
   const ideaDone = !!(v.audience?.trim() && v.takeaway?.trim());
   const current = !ideaDone ? "idea" : !v.approach ? "approach" : !v.hook.trim() ? "hook" : "";
   const focus = (key: string) => (current === key ? "ring-2 ring-primary/30 border-primary/50" : "");
-  const canClaude = h.canAskClaude();
   return (
-    <div className="two-columns">
+    <div className="single-column">
       <div className="stack">
         <Section className={focus("idea")}>
           <div className="flex items-center justify-between">
@@ -98,13 +102,35 @@ function Plan({ v, state }: VideoProps) {
             <Choice label="Goal" path="v.goal" value={v.goal} options={goals} />
             <Choice label="Topic" path="v.domain" value={v.domain} options={M.domains} />
           </div>
+          <div className="space-y-1.5">
+            <p className="text-sm font-medium">Format</p>
+            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Format">
+              {Object.entries(L.formats).map(([name, f]) => (
+                <Tooltip key={name}>
+                  <TooltipTrigger asChild>
+                    <Button
+                      size="sm"
+                      variant={fmt === name ? "default" : "outline"}
+                      aria-pressed={fmt === name}
+                      onClick={() => store().dispatch("contentFormat", name)}
+                    >
+                      {name}
+                      {fmtFit[0] === name && fmt !== name && UI.sample && <span className="text-xs text-primary">· suits {v.approach}</span>}
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>{f.description}</TooltipContent>
+                </Tooltip>
+              ))}
+            </div>
+            <p className="text-xs text-muted-foreground">{L.formatOf(v).description}</p>
+          </div>
         </Section>
         <Section className={focus("approach")}>
           <div className="flex items-center justify-between">
             <h2 className="text-base font-semibold">How you'll tell it</h2>
             <Done when={!!v.approach} />
           </div>
-          <div className="space-y-1">
+          {!compact && <div className="space-y-1">
             <p className="text-xs text-muted-foreground">What kind of video? Optional, it narrows the list.</p>
             <div className="flex flex-wrap gap-1.5" role="group" aria-label="Purpose">
               {Object.entries(L.purposes).map(([name, p]) => (
@@ -123,7 +149,7 @@ function Plan({ v, state }: VideoProps) {
                 </Tooltip>
               ))}
             </div>
-          </div>
+          </div>}
           <div className="flex flex-col gap-2">
             {shown.map((name) => {
               const item = config.approaches[name];
@@ -175,7 +201,13 @@ function Plan({ v, state }: VideoProps) {
             })}
           </div>
           <Action act="showAll" variant="ghost">
-            {UI.showAll ? "Show fewer approaches" : `See all ${fit.length} ${v.purpose ? v.purpose + " " : ""}approaches`}
+            {compact
+              ? "Show other approaches"
+              : UI.showAll
+                ? picked
+                  ? "Show only my approach"
+                  : "Show fewer approaches"
+                : `See all ${fit.length} ${v.purpose ? v.purpose + " " : ""}approaches`}
           </Action>
         </Section>
         <Section className={focus("hook")}>
@@ -190,6 +222,12 @@ function Plan({ v, state }: VideoProps) {
             type="area"
             placeholder="What will make the right viewer keep watching?"
           />
+          {hookCompact ? (
+            <Button variant="ghost" size="sm" className="self-start" onClick={() => setMoreHooks(true)}>
+              Show other hooks
+            </Button>
+          ) : (
+          <>
           <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Hook style">
             <span className="text-xs text-muted-foreground mr-1">Style</span>
             {styleList.slice(0, 3).map((name) => (
@@ -258,6 +296,13 @@ function Plan({ v, state }: VideoProps) {
                 </Action>
               </div>
             </>
+          )}
+          {!!v.hook.trim() && (
+            <Button variant="ghost" size="sm" className="self-start" onClick={() => setMoreHooks(false)}>
+              Hide other hooks
+            </Button>
+          )}
+          </>
           )}
         </Section>
         <details className="rounded-xl border bg-card px-5 py-4">
@@ -334,7 +379,7 @@ function Plan({ v, state }: VideoProps) {
           <summary className="cursor-pointer font-semibold">
             Platforms and dates{" "}
             <span className="font-normal text-muted-foreground">
-              · {v.format} · {v.platforms.join(", ") || "no platforms"}
+              · {v.platforms.join(", ") || "no platforms"} · {v.format}
               {v.filmBy ? " · film by " + v.filmBy : ""}
             </span>
           </summary>
@@ -353,7 +398,7 @@ function Plan({ v, state }: VideoProps) {
               ))}
             </div>
             <div className="field-grid">
-              <Choice label="Format" path="v.format" value={v.format} options={["9:16", "16:9", "1:1"]} />
+              <Choice label="Aspect ratio" path="v.format" value={v.format} options={["9:16", "4:5", "1:1", "16:9"]} />
               <Field label="Assignee" path="v.assignee" value={v.assignee || "You"} />
               <Field label="Film by" path="v.filmBy" value={v.filmBy} type="date" />
               <Field label="Edit by" path="v.editBy" value={v.editBy} type="date" />
@@ -366,29 +411,6 @@ function Plan({ v, state }: VideoProps) {
           </LinkButton>
         </div>
       </div>
-      <aside className="stack">
-        <section className="ai-panel" aria-label="Plan check">
-          <AiLabel>Plan check</AiLabel>
-          <CheckList report={A.planCheck(v)} kind="plan" />
-          {canClaude && (
-            <Action act="askReview" icon={Sparkles} disabled={!!UI.busy}>
-              <Busy act="askReview">{v.review ? "Ask Claude again" : "Get Claude's feedback"}</Busy>
-            </Action>
-          )}
-        </section>
-        {v.review && (
-          <section className="ai-panel" aria-label="Claude's feedback">
-            <AiLabel>Claude's feedback · {new Date(v.review.at || "").toLocaleString()}</AiLabel>
-            <CheckList report={v.review} kind="review" />
-          </section>
-        )}
-        <p className="text-xs text-muted-foreground px-1 leading-snug">
-          The plan check uses simple rules and updates as you type.
-          {canClaude
-            ? " Claude's feedback is optional and goes deeper."
-            : " Sign in with suggestions on to also get Claude's feedback."}
-        </p>
-      </aside>
       <Dialog open={!!detail} onOpenChange={(open) => !open && setGuide(null)}>
         <DialogContent className="gap-3 p-5">
           <DialogHeader className="gap-0">
@@ -419,95 +441,121 @@ function Plan({ v, state }: VideoProps) {
     </div>
   );
 }
+// Make adapts to the format: beats with shots for video, slides for a carousel,
+// paragraphs for a text post. The data stays the same list of beats.
 function Make({ v, state }: VideoProps) {
-  const { helpers: h, assist: A, config } = store();
+  const { helpers: h, config } = store();
   const { UI } = state;
   const L = store().library;
+  const f = L.formatOf(v);
+  const unit = (n = 1) => L.unitName(v, n);
+  const Unit = unit().replace(/^./, (c) => c.toUpperCase());
   const fs = v.filmingStyle || config.approaches[v.approach]?.filming[0] || "";
   const filming = L.filmingStyles[fs];
   const unplanned = v.beats.some((b) => !b.shot.trim());
   let time = 0;
   const total = v.beats.reduce((n, b) => n + (Number(b.seconds) || 5), 0);
-  const target = 30;
+  const target = f.targetSeconds || 0;
+  const clock = (n: number) => Math.floor(n / 60) + ":" + String(n % 60).padStart(2, "0");
+  const chars = v.beats.reduce((n, b) => n + b.say.length, 0);
   const empty = v.beats.some((b) => !b.say.trim());
+  const heading = { beat: "Script and shots", slide: "Slides", section: "Sections", paragraph: "Post" }[f.unit];
+  const blurb = {
+    beat: "Each beat is one shot.",
+    slide: "One idea per slide. The first slide is the cover.",
+    section: "Each section is a chapter of the video.",
+    paragraph: "Short paragraphs read best. The first line is the hook.",
+  }[f.unit];
+  const meter = target
+    ? { text: clock(total) + " of " + clock(target), pct: total / target, over: total > target }
+    : f.slides
+      ? { text: v.beats.length + " slides · " + f.slides[0] + "–" + f.slides[1] + " works best", pct: v.beats.length / f.slides[1], over: v.beats.length > f.slides[1] }
+      : f.chars
+        ? { text: chars + " of " + f.chars + " characters", pct: chars / f.chars, over: chars > f.chars }
+        : null;
   return (
-    <div className="two-columns">
+    <div className="single-column">
       <div className="stack">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="space-y-0">
-            <h2 className="text-base font-semibold">Script and shots</h2>
+            <h2 className="text-base font-semibold">{heading}</h2>
             <p className="muted">
-              {v.approach ? v.approach + " · " : ""}Each beat is one shot. Edits save automatically.
+              {[v.contentFormat || "Short video", v.approach].filter(Boolean).join(" · ")}. {blurb} Edits save automatically.
             </p>
           </div>
-          <div className="flex items-center gap-2 text-xs text-muted-foreground">
-            <span className="tabular-nums">
-              0:{String(total).padStart(2, "0")} of 0:{target}
-            </span>
-            <span className="block h-1.5 w-28 rounded-full bg-border overflow-hidden" aria-hidden="true">
-              <span
-                className={"block h-full " + (total > target ? "bg-[var(--warn)]" : "bg-primary")}
-                style={{ width: Math.min(100, (total / target) * 100) + "%" }}
-              />
-            </span>
-          </div>
-        </div>
-        <Section className="py-4 [&>[data-slot=card-content]]:space-y-2">
-          <div className="grid gap-3 sm:grid-cols-[minmax(0,14rem)_1fr] items-end">
-            <div className="space-y-2">
-              <Label htmlFor="filming-style">Filming style</Label>
-              <Select value={fs || "__none"} onValueChange={(x) => x !== "__none" && store().dispatch("filmingStyle", x)}>
-                <SelectTrigger id="filming-style" className="w-full bg-card">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {!fs && <SelectItem value="__none">Choose…</SelectItem>}
-                  {Object.keys(L.filmingStyles).map((name) => (
-                    <SelectItem key={name} value={name}>
-                      {name}
-                      {config.approaches[v.approach]?.filming.includes(name) ? " · suits " + v.approach : ""}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <p className="text-xs text-muted-foreground leading-snug">
-              {filming ? filming.description + " " + filming.setup : "How it looks on camera. It shapes the shot suggestions."}
-            </p>
-          </div>
-          {v.beats.length > 0 && (
-            <div className="flex flex-wrap items-center gap-2">
-              <Action act="planShots" icon={Sparkles} variant={unplanned ? "default" : "outline"} disabled={!!UI.busy}>
-                <Busy act="planShots">{unplanned ? "Suggest shots" : "Suggest shots again"}</Busy>
-              </Action>
-              <Button variant="ghost" size="sm" onClick={() => store().dispatch("learn", "glossary")}>
-                Filming glossary
-              </Button>
+          {meter && (
+            <div className="flex items-center gap-2 text-xs text-muted-foreground">
+              <span className="tabular-nums">{meter.text}</span>
+              <span className="block h-1.5 w-28 rounded-full bg-border overflow-hidden" aria-hidden="true">
+                <span
+                  className={"block h-full " + (meter.over ? "bg-[var(--warn)]" : "bg-primary")}
+                  style={{ width: Math.min(100, meter.pct * 100) + "%" }}
+                />
+              </span>
             </div>
           )}
-        </Section>
+        </div>
+        {f.needsShots && (
+          <Section className="py-4 [&>[data-slot=card-content]]:space-y-2">
+            <div className="grid gap-3 sm:grid-cols-[minmax(0,14rem)_1fr] items-end">
+              <div className="space-y-2">
+                <Label htmlFor="filming-style">Filming style</Label>
+                <Select value={fs || "__none"} onValueChange={(x) => x !== "__none" && store().dispatch("filmingStyle", x)}>
+                  <SelectTrigger id="filming-style" className="w-full bg-card">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {!fs && <SelectItem value="__none">Choose…</SelectItem>}
+                    {Object.keys(L.filmingStyles).map((name) => (
+                      <SelectItem key={name} value={name}>
+                        {name}
+                        {config.approaches[v.approach]?.filming.includes(name) ? " · suits " + v.approach : ""}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <p className="text-xs text-muted-foreground leading-snug">
+                {filming ? filming.description + " " + filming.setup : "How it looks on camera. It shapes the shot suggestions."}
+              </p>
+            </div>
+            {v.beats.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2">
+                <Action act="planShots" icon={Sparkles} variant={unplanned ? "default" : "outline"} disabled={!!UI.busy}>
+                  <Busy act="planShots">{unplanned ? "Suggest shots" : "Suggest shots again"}</Busy>
+                </Action>
+                <Button variant="ghost" size="sm" onClick={() => store().dispatch("learn", "glossary")}>
+                  Filming glossary
+                </Button>
+              </div>
+            )}
+          </Section>
+        )}
         {UI.sample && empty && v.beats.length > 0 && (
           <div className="ai-panel flex-row items-center justify-between flex-wrap">
-            <p className="leading-snug">Some beats are empty. Want a first draft to edit?</p>
+            <p className="leading-snug">Some {unit(2)} are empty. Want a first draft to edit?</p>
             <Action act="draftScript" variant="default" icon={Sparkles} disabled={!!UI.busy}>
-              <Busy act="draftScript">Draft empty beats</Busy>
+              <Busy act="draftScript">Draft empty {unit(2)}</Busy>
             </Action>
           </div>
         )}
         {v.beats.map((b, i) => {
           const start = time;
           time += Number(b.seconds) || 5;
-          const complete = !!(b.say.trim() && b.screen.trim());
+          const complete = !!(b.say.trim() && (!f.needsScreen || b.screen.trim()));
           return (
             <Section key={b.uid} className="py-4 [&>[data-slot=card-content]]:space-y-3">
               <div className="flex items-start justify-between gap-3">
                 <div className="space-y-0">
                   <h3 className="font-semibold">
-                    {i + 1}. {b.label}
+                    {f.unit === "slide" ? "Slide " + (i + 1) + " · " : i + 1 + ". "}
+                    {b.label}
                   </h3>
-                  <p className="text-xs text-muted-foreground tabular-nums">
-                    {start}–{time}s
-                  </p>
+                  {target > 0 && (
+                    <p className="text-xs text-muted-foreground tabular-nums">
+                      {target > 120 ? clock(start) + "–" + clock(time) : start + "–" + time + "s"}
+                    </p>
+                  )}
                 </div>
                 <div className="flex items-center gap-2">
                   {complete &&
@@ -519,54 +567,74 @@ function Make({ v, state }: VideoProps) {
                       </Action>
                     ))}
                   <OverflowMenu
-                    label={"Actions for beat " + (i + 1)}
+                    label={"Actions for " + unit() + " " + (i + 1)}
                     items={[
                       ...(UI.sample ? [{ label: "Try another draft", act: "beatDraft", id: i }] : []),
                       { label: "Move up", act: "up", id: i, disabled: i === 0 },
                       { label: "Move down", act: "down", id: i, disabled: i === v.beats.length - 1 },
-                      { label: "Remove beat", act: "removeBeat", id: i },
+                      { label: "Remove " + unit(), act: "removeBeat", id: i },
                     ]}
                   />
                 </div>
               </div>
-              <Field label="Spoken line" path={"beat." + i + ".say"} value={b.say} type="area" />
-              <div className="field-grid">
-                <Field label="On-screen text" path={"beat." + i + ".screen"} value={b.screen} />
-                <ShotPicker index={i} value={b.shot} />
-              </div>
-              {b.shot && L.shotFor(b.shot) && (
-                <div className="space-y-1">
-                  <Field label="Shot direction" path={"beat." + i + ".direction"} value={b.direction || ""} placeholder={L.shotFor(b.shot)!.template} />
-                  {b.shotReason && <p className="text-xs text-muted-foreground">Why: {b.shotReason}</p>}
-                </div>
+              {f.unit === "slide" ? (
+                <>
+                  <Field label="Headline" path={"beat." + i + ".screen"} value={b.screen} placeholder={i === 0 ? "The cover line that makes them swipe" : "One idea, a few words"} />
+                  <Field label="Body text" path={"beat." + i + ".say"} value={b.say} type="area" placeholder={"Under " + f.wordsPerUnit + " words"} />
+                  <Field label="Visual" path={"beat." + i + ".direction"} value={b.direction || ""} placeholder="Photo, icon, screenshot or plain colour" />
+                </>
+              ) : f.unit === "paragraph" ? (
+                <Field label={i === 0 ? "Opening line" : "Paragraph"} path={"beat." + i + ".say"} value={b.say} type="area" />
+              ) : (
+                <>
+                  <Field label="Spoken line" path={"beat." + i + ".say"} value={b.say} type="area" />
+                  <div className="field-grid">
+                    <Field label="On-screen text" path={"beat." + i + ".screen"} value={b.screen} />
+                    <ShotPicker index={i} value={b.shot} />
+                  </div>
+                  {b.shot && L.shotFor(b.shot) && (
+                    <div className="space-y-1">
+                      <Field label="Shot direction" path={"beat." + i + ".direction"} value={b.direction || ""} placeholder={L.shotFor(b.shot)!.template} />
+                      {b.shotReason && <p className="text-xs text-muted-foreground">Why: {b.shotReason}</p>}
+                    </div>
+                  )}
+                </>
               )}
               <details>
                 <summary className="text-xs text-muted-foreground cursor-pointer">
-                  Beat details · {[b.audio, b.source].filter(Boolean).join(" · ") || "audio, source, timing"}
+                  {Unit} details
+                  {f.needsShots ? " · " + ([b.audio, b.source].filter(Boolean).join(" · ") || "audio, source, timing") : ""}
                 </summary>
                 <div className="field-grid mt-3">
-                  <Field label="Beat name" path={"beat." + i + ".label"} value={b.label} />
-                  <Field
-                    label="Duration (seconds)"
-                    path={"beat." + i + ".seconds"}
-                    value={b.seconds || 5}
-                    type="number"
-                    min="1"
-                    max="3600"
-                  />
-                  <Choice
-                    label="Audio"
-                    path={"beat." + i + ".audio"}
-                    value={b.audio || ""}
-                    options={["", "Voiceover", "Live sound", "Music", "Silent"]}
-                  />
-                  <Field label="Source or link" path={"beat." + i + ".source"} value={b.source} />
-                  <Field label="Custom shot" path={"beat." + i + ".shot"} value={b.shot} />
-                  <div className="flex items-end">
-                    <Action act="libraryShot" id={i}>
-                      Add shot to library
-                    </Action>
-                  </div>
+                  <Field label={Unit + " name"} path={"beat." + i + ".label"} value={b.label} />
+                  {target > 0 && (
+                    <Field
+                      label="Duration (seconds)"
+                      path={"beat." + i + ".seconds"}
+                      value={b.seconds || 5}
+                      type="number"
+                      min="1"
+                      max="3600"
+                    />
+                  )}
+                  {f.needsShots && (
+                    <>
+                      <Choice
+                        label="Audio"
+                        path={"beat." + i + ".audio"}
+                        value={b.audio || ""}
+                        options={["", "Voiceover", "Live sound", "Music", "Silent"]}
+                      />
+                      <Field label="Source or link" path={"beat." + i + ".source"} value={b.source} />
+                      <Field label="Custom shot" path={"beat." + i + ".shot"} value={b.shot} />
+                      <div className="flex items-end">
+                        <Action act="libraryShot" id={i}>
+                          Add shot to library
+                        </Action>
+                      </div>
+                    </>
+                  )}
+                  {f.unit === "slide" && <Field label="Source or link" path={"beat." + i + ".source"} value={b.source} />}
                 </div>
               </details>
             </Section>
@@ -574,74 +642,64 @@ function Make({ v, state }: VideoProps) {
         })}
         {!v.beats.length && (
           <Section>
-            <Empty>Choose an approach in Plan to get an outline, or add your first beat.</Empty>
+            <Empty>Choose an approach in Plan to get an outline, or add your first {unit()}.</Empty>
           </Section>
         )}
         <div className="row">
-          <Action act="addBeat">Add beat</Action>
+          <Action act="addBeat">Add {unit()}</Action>
           <LinkButton to={h.openVideo(v, "Plan")} variant="ghost">
             Change approach
           </LinkButton>
         </div>
+        {f.needsShots && v.beats.length > 0 && (
+          <details className="rounded-xl border bg-card px-5 py-4">
+            <summary className="cursor-pointer font-semibold">
+              Shoot list{" "}
+              <span className="font-normal text-muted-foreground">
+                · {v.beats.filter((b) => b.filmed).length} of {v.beats.length} filmed
+              </span>
+            </summary>
+            <div className="mt-3 flex flex-col gap-2">
+              {v.beats.map((b, i) => (
+                <label key={b.uid} className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    className="size-4 accent-[var(--primary)]"
+                    checked={!!b.filmed}
+                    onChange={() => store().dispatch("shotDone", String(i))}
+                  />
+                  <span>
+                    {shotLabel(b.shot) || "Shot not chosen"} <span className="text-muted-foreground">· beat {i + 1}</span>
+                  </span>
+                </label>
+              ))}
+              <LinkButton to={h.openVideo(v, "Brief")} icon={FileText}>
+                Open brief for filming
+              </LinkButton>
+            </div>
+          </details>
+        )}
         <div className="flex flex-wrap justify-between gap-2">
           <LinkButton to={h.openVideo(v, "Plan")} icon={ArrowLeft}>
             Plan
           </LinkButton>
           <div className="row">
-            <Action act="film">{v.markFilmed ? "Undo filmed" : "Mark filmed"}</Action>
+            {f.production && <Action act="film">{v.markFilmed ? "Undo " + f.doneLabel.replace("Mark ", "") : f.doneLabel}</Action>}
             <LinkButton to={h.openVideo(v, "Post")} primary icon={ArrowRight}>
               Caption and post
             </LinkButton>
           </div>
         </div>
       </div>
-      <aside className="stack">
-        <section className="ai-panel" aria-label="Script check">
-          <AiLabel>Script check</AiLabel>
-          <CheckList report={A.scriptCheck(v)} kind="script" />
-          <p className="text-xs text-muted-foreground">Voice: {config.voice}</p>
-        </section>
-        <Section title="Shoot list">
-          <div className="flex flex-col gap-2">
-            {v.beats.map((b, i) => (
-              <label key={b.uid} className="flex items-center gap-2 cursor-pointer">
-                <input
-                  type="checkbox"
-                  className="size-4 accent-[var(--primary)]"
-                  checked={!!b.filmed}
-                  onChange={() => store().dispatch("shotDone", String(i))}
-                />
-                <span>
-                  {shotLabel(b.shot) || "Shot not chosen"} <span className="text-muted-foreground">· beat {i + 1}</span>
-                </span>
-              </label>
-            ))}
-            {!v.beats.length && <Empty>No beats yet.</Empty>}
-          </div>
-          <LinkButton to={h.openVideo(v, "Brief")} icon={FileText}>
-            Open brief for filming
-          </LinkButton>
-        </Section>
-      </aside>
       <LearnDialog v={v} />
     </div>
   );
 }
-const checkNames: Record<string, string> = {
-  script: "Script",
-  shots: "Shots planned",
-  filmed: "Filmed",
-  edited: "Edited",
-  captions: "Caption",
-  title: "Shorts title",
-  cover: "Cover",
-};
 function Post({ v, state }: VideoProps) {
-  const { helpers: h, model: M, assist: A } = store();
+  const { helpers: h, assist: A } = store();
   const { UI } = state;
   const p = UI.pack && v.platforms.includes(UI.pack) ? UI.pack : "";
   const d = h.schedule(v, p || v.platforms[0]);
-  const checks = M.checks(v);
   const same = new Set(v.platforms.map((x) => v.captions[x] || "")).size <= 1;
   const shared = v.captions[v.platforms[0]] || "";
   const slot = A.slot(state.s);
@@ -652,9 +710,11 @@ function Post({ v, state }: VideoProps) {
     hour: "numeric",
     minute: "2-digit",
   });
+  const f = store().library.formatOf(v);
+  const titleLabel = v.platforms.includes("YouTube") ? "YouTube title" : "Shorts title";
   const scheduled = v.platforms.length > 0 && v.platforms.every((x) => h.schedule(v, x).slot);
   return (
-    <div className="two-columns">
+    <div className="single-column">
       <div className="stack">
         <Section>
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -683,8 +743,8 @@ function Post({ v, state }: VideoProps) {
                 <Field label="Keywords" path={"delivery." + p + ".keywords"} value={d.keywords} />
                 <Field
                   label="Title"
-                  path={p === "Shorts" ? "v.shortsTitle" : "delivery." + p + ".title"}
-                  value={p === "Shorts" ? v.shortsTitle : d.title}
+                  path={p === "Shorts" || p === "YouTube" ? "v.shortsTitle" : "delivery." + p + ".title"}
+                  value={p === "Shorts" || p === "YouTube" ? v.shortsTitle : d.title}
                 />
               </div>
               <Field label="Description" path={"delivery." + p + ".description"} value={d.description} type="area" />
@@ -697,8 +757,8 @@ function Post({ v, state }: VideoProps) {
                   ? shared.length + " characters"
                   : "Platforms have different captions. Typing here replaces all of them; pick a platform to edit one."}
               </p>
-              {v.platforms.includes("Shorts") && (
-                <Field label="Shorts title" path="v.shortsTitle" value={v.shortsTitle} />
+              {(v.platforms.includes("Shorts") || v.platforms.includes("YouTube")) && (
+                <Field label={titleLabel} path="v.shortsTitle" value={v.shortsTitle} />
               )}
             </>
           )}
@@ -708,13 +768,30 @@ function Post({ v, state }: VideoProps) {
             </Action>
           )}
         </Section>
-        <Section title="Cover">
+        {f.production && (
+          <Section title={f.needsShots ? "Filming and editing" : "Design"}>
+            {f.needsShots && <Field label="Raw footage" path="v.footage" value={v.footage} placeholder="Folder or link" />}
+            <div className="row">
+              <Action act="film">{v.markFilmed ? "Undo " + f.doneLabel.replace("Mark ", "") : f.doneLabel}</Action>
+            </div>
+            <Field label={f.cutLabel} path="v.cut" value={v.cut} placeholder="File name or link" />
+            <div className="row">
+              <Action act="edit">{v.markEdited ? "Undo final" : "Mark final"}</Action>
+              {f.needsShots && (
+                <Action act="subs" variant={v.subtitles ? "secondary" : "outline"} aria-pressed={!!v.subtitles}>
+                  Subtitles burned in
+                </Action>
+              )}
+            </div>
+          </Section>
+        )}
+        {f.needsShots && <Section title="Cover">
           <div className="field-grid">
             <Field label="Cover text" path="v.cover" value={v.cover} />
             <Field label="Frame" path="v.frame" value={v.frame} placeholder="Which moment to use as the cover" />
           </div>
           {UI.sample && <Action act="draftCover">Suggest cover</Action>}
-        </Section>
+        </Section>}
         <Section title="When to post">
           {scheduled ? (
             <p>
@@ -756,41 +833,6 @@ function Post({ v, state }: VideoProps) {
           </LinkButton>
         </div>
       </div>
-      <aside className="stack">
-        <Section>
-          <div className="flex items-center justify-between">
-            <h2 className="text-base font-semibold">Ready to post?</h2>
-            <span className="text-xs font-semibold text-primary">
-              {Object.values(checks).filter(Boolean).length} of {Object.keys(checks).length}
-            </span>
-          </div>
-          <div className="flex flex-col gap-1.5">
-            {Object.entries(checks).map(([name, ok]) => (
-              <div key={name} className="flex items-center gap-2">
-                {ok ? (
-                  <CheckCircle2 className="size-4 text-[var(--good)]" />
-                ) : (
-                  <Circle className="size-4 text-muted-foreground" />
-                )}
-                <span>{checkNames[name] || name}</span>
-                <span className="sr-only">{ok ? "Complete" : "Incomplete"}</span>
-              </div>
-            ))}
-          </div>
-          <p className="text-xs text-muted-foreground">These tick themselves as you finish each part.</p>
-        </Section>
-        <Section title="Filming and editing">
-          <Field label="Raw footage" path="v.footage" value={v.footage} placeholder="Folder or link" />
-          <Action act="film">{v.markFilmed ? "Undo filmed" : "Mark filmed"}</Action>
-          <Field label="Final cut" path="v.cut" value={v.cut} placeholder="File name or link" />
-          <div className="row">
-            <Action act="edit">{v.markEdited ? "Undo edited" : "Mark edited"}</Action>
-            <Action act="subs" variant={v.subtitles ? "secondary" : "outline"} aria-pressed={!!v.subtitles}>
-              Subtitles burned in
-            </Action>
-          </div>
-        </Section>
-      </aside>
     </div>
   );
 }
@@ -892,8 +934,9 @@ function History({ v }: { v: Video }) {
     </Section>
   );
 }
+const makeHint = { beat: "Script and shots", slide: "Write the slides", section: "Script and sections", paragraph: "Write the post" };
 export function VideoWorkspace({ state }: PageProps) {
-  const { helpers: h, model: M } = store(),
+  const { helpers: h, model: M, library: L } = store(),
     v = state.s.videos.find((v) => v.id === state.route[1]),
     tab = state.route[2] || "Plan";
   if (!v)
@@ -915,7 +958,7 @@ export function VideoWorkspace({ state }: PageProps) {
         </a>
       </div>
       <Header
-        eyebrow={[v.approach, v.goal && "Goal: " + v.goal, v.platforms.join(", "), v.assignee || "You"]
+        eyebrow={[v.contentFormat || "Short video", v.approach, v.goal && "Goal: " + v.goal, v.platforms.join(", "), v.assignee || "You"]
           .filter(Boolean)
           .join(" · ")}
         title={h.titleOf(v)}
@@ -961,7 +1004,9 @@ export function VideoWorkspace({ state }: PageProps) {
             </span>
             <span className="min-w-0">
               <span className="block font-semibold leading-tight">{step}</span>
-              <span className="hidden sm:block text-xs text-muted-foreground truncate">{hint}</span>
+              <span className="hidden sm:block text-xs text-muted-foreground truncate">
+                {step === "Make" ? makeHint[L.formatOf(v).unit] : hint}
+              </span>
             </span>
           </a>
         ))}

@@ -24,6 +24,7 @@ const MAX_TOKENS: Record<string, number> = {
   draftScript: 4000,
   suggestHooks: 2500,
   draftCaption: 2000,
+  consult: 3000,
 };
 const limits = {
   perMinute: Number(process.env.USER_REQUESTS_PER_MINUTE || 6),
@@ -85,6 +86,19 @@ const schemas: Record<string, Record<string, unknown>> = {
   }),
   draftScript: obj({ lines: strs, screens: strs }),
   draftCaption: obj({ caption: str, cover: str }),
+  consult: obj({
+    reply: str,
+    recs: {
+      type: "array",
+      items: obj({
+        kind: { type: "string", enum: ["approach", "format", "hookStyle", "hook", "filming", "purpose", "field", "act", "open", "develop", "idea"] },
+        value: str,
+        label: str,
+        why: str,
+        field: str,
+      }),
+    },
+  }),
 };
 const record = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === "object" && !Array.isArray(value);

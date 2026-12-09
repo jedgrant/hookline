@@ -95,6 +95,9 @@
   .stack {
     @apply flex flex-col gap-5 min-w-0;
   }
+  .single-column {
+    @apply max-w-3xl;
+  }
   .two-columns {
     @apply grid gap-5 lg:grid-cols-[minmax(0,1.7fr)_minmax(280px,1fr)];
   }

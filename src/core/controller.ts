@@ -360,6 +360,12 @@ const UI: UIState = {
   skipPick: 0,
   purpose: "",
   learn: "",
+  consultLog: {},
+  consultInput: "",
+  // Open by default on wide screens, where it sits beside the page instead of over it.
+  consultOpen:
+    memoryGet("hookline.consult") === "open" ||
+    (memoryGet("hookline.consult") !== "closed" && typeof window !== "undefined" && window.innerWidth >= 1280),
 };
 const esc = (x: unknown) =>
   String(x ?? "").replace(
@@ -602,6 +608,7 @@ function applyField(el: { dataset: { field: string }; value: string }) {
       "newTitle",
       "pack",
       "about",
+      "consultInput",
     ]);
     return;
   }
@@ -669,7 +676,7 @@ function applyField(el: { dataset: { field: string }; value: string }) {
         "direction",
       ]);
     if (["say", "screen"].includes(b))
-      beat.accepted = !!(beat.say.trim() && beat.screen.trim());
+      beat.accepted = !!(beat.say.trim() && (beat.screen.trim() || !HooklineLibrary.formatOf(v).needsScreen));
   }
 }
 // Learning: every explicit choice updates a small counter in the shared workspace.
@@ -737,6 +744,259 @@ function auditLine(v: Video | Idea) {
         "</small>"
     : "";
 }
+// ---- Consultant ---------------------------------------------------------------
+// One chat per video (kept on the video, last 12 messages) and one per other page
+// (kept in memory for the session). Recommendations are applied only through the
+// whitelisted kinds below, whether they came from Claude or the built-in rules.
+const consultFields = ["v.audience", "v.takeaway", "v.hook", "v.title"];
+const consultActs = ["draftScript", "planShots", "draftCaption", "scheduleAll", "acceptAll"];
+const tasteKinds: Record<string, string> = { approach: "approach", format: "format", hookStyle: "hookStyle", filming: "filming", purpose: "purpose" };
+let consultFollowUp = "";
+function consultPage() {
+  const r = routes();
+  if (r[0] === "video") {
+    const v = video();
+    return { page: r[2] || (v ? M.nextStep(v).step : "Plan"), v, key: "video:" + (r[1] || "") };
+  }
+  return { page: r[0] || "Home", v: undefined as Video | undefined, key: r[0] || "Home" };
+}
+function consultLogFor(key: string, vid?: string): ConsultMessage[] {
+  if (vid) {
+    const v = s.videos.find((x) => x.id === vid);
+    if (v) return (v.consult ??= []);
+  }
+  return (UI.consultLog[key] ??= []);
+}
+function readLog(): ConsultMessage[] {
+  const { v, key } = consultPage();
+  return (v ? v.consult : UI.consultLog[key]) || [];
+}
+const recKey = (r: Pick<ConsultRec, "kind" | "value">) => r.kind + "|" + r.value;
+// Built-in suggestions for the page, minus anything already passed on in this chat.
+function liveConsult(): ConsultMessage | null {
+  const { page, v } = consultPage();
+  const log = readLog();
+  if (log.some((m) => m.page === page && m.role === "assistant")) return null;
+  const passed = new Set(log.flatMap((m) => m.recs || []).filter((r) => r.status !== "open").map(recKey));
+  const out = A.consultLocal(page, s, v);
+  return {
+    id: "live",
+    role: "assistant",
+    text: out.text,
+    page,
+    source: "Built-in",
+    at: "",
+    recs: out.recs.filter((r) => !passed.has(recKey(r))).slice(0, 4).map((r, i) => ({ ...r, id: "r" + i, status: "open" as const })),
+  };
+}
+function pushConsult(log: ConsultMessage[], m: Omit<ConsultMessage, "id" | "at">) {
+  const msg: ConsultMessage = { ...m, id: crypto.randomUUID().slice(0, 8), at: new Date().toISOString() };
+  if (!msg.recs?.length) delete msg.recs;
+  if (!msg.source) delete msg.source;
+  log.push(msg);
+  log.splice(0, Math.max(0, log.length - 12));
+  return msg;
+}
+function findRec(id: string) {
+  const [mid, rid] = id.split("|");
+  const { page, v, key } = consultPage();
+  let msg = readLog().find((m) => m.id === mid);
+  if (!msg && mid === "live") {
+    const live = liveConsult();
+    if (live) msg = pushConsult(consultLogFor(key, v?.id), { role: "assistant", text: live.text, page, source: "Built-in", recs: live.recs });
+  }
+  return { msg, rec: msg?.recs?.find((r) => r.id === rid), v };
+}
+function applyRec(r: ConsultRec, v: Video | undefined) {
+  switch (r.kind) {
+    case "approach":
+      if (v && M.structures[r.value]) actions("approach", r.value);
+      return;
+    case "format":
+      if (v) actions("contentFormat", r.value);
+      return;
+    case "hookStyle":
+      if (v) actions("hookStyle", r.value);
+      return;
+    case "filming":
+      if (v) actions("filmingStyle", r.value);
+      return;
+    case "purpose":
+      if (v && HooklineLibrary.purposes[r.value]) {
+        v.purpose = r.value;
+        taste("purpose", r.value);
+      }
+      return;
+    case "hook":
+      if (!v) return;
+      v.hook = r.value.slice(0, 200);
+      s.prefs ??= A.emptyPrefs();
+      s.prefs.hooks = [...s.prefs.hooks.filter((h) => h !== v.hook), v.hook].slice(-5);
+      if (v.beats[0]?.label === "Hook") {
+        v.beats[0].say = v.hook;
+        v.beats[0].accepted = true;
+      }
+      return;
+    case "field":
+      if (v && consultFields.includes(r.field || "")) {
+        applyField({ dataset: { field: r.field! }, value: r.value.slice(0, 400) });
+        if (r.field === "v.hook" && v.beats[0]?.label === "Hook") {
+          v.beats[0].say = v.hook;
+          v.beats[0].accepted = true;
+        }
+      }
+      return;
+    case "act":
+      if (!v || !consultActs.includes(r.value)) return;
+      if (r.value === "scheduleAll") actions("scheduleAll", A.slot(s));
+      else if (r.value === "acceptAll") actions("acceptAll", "");
+      else consultFollowUp = r.value;
+      return;
+    case "open": {
+      const x = s.videos.find((x) => x.id === r.value);
+      if (x) location.hash = openVideo(x);
+      return;
+    }
+    case "develop":
+      if ([...s.concepts, ...s.bank].some((c) => c.id === r.value)) actions("develop", r.value);
+      return;
+    case "idea":
+      s.bank.unshift(M.idea(r.value.slice(0, 120)));
+      return;
+  }
+}
+// Claude's recommendations pass the same checks as anything else the UI applies.
+function validRec(r: unknown, v: Video | undefined): r is Omit<ConsultRec, "id" | "status"> {
+  if (!r || typeof r !== "object") return false;
+  const x = r as Record<string, unknown>;
+  if (typeof x.kind !== "string" || typeof x.value !== "string" || typeof x.label !== "string" || !x.value.trim()) return false;
+  const L = HooklineLibrary;
+  switch (x.kind) {
+    case "approach":
+      return !!v && !!M.structures[x.value];
+    case "format":
+      return !!v && !!L.formats[x.value];
+    case "hookStyle":
+      return !!v && !!L.hookStyles[x.value];
+    case "filming":
+      return !!v && !!L.filmingStyles[x.value];
+    case "purpose":
+      return !!v && !!L.purposes[x.value];
+    case "hook":
+      return !!v;
+    case "field":
+      return !!v && consultFields.includes(String(x.field || ""));
+    case "act":
+      return !!v && consultActs.includes(x.value);
+    case "open":
+      return s.videos.some((y) => y.id === x.value);
+    case "develop":
+      return [...s.concepts, ...s.bank].some((c) => c.id === x.value);
+    case "idea":
+      return true;
+  }
+  return false;
+}
+// What Claude needs to know about where the creator is: compact on purpose.
+function progressBrief() {
+  const active = s.videos.filter((v) => !v.archived);
+  const byPhase: Record<string, number> = {};
+  active.forEach((v) => (byPhase[M.phase(v)] = (byPhase[M.phase(v)] || 0) + 1));
+  return {
+    goal: s.goal,
+    videos: byPhase,
+    inProgress: active
+      .filter((v) => M.phase(v) !== "Posted")
+      .slice(0, 5)
+      .map((v) => ({ id: v.id, title: v.title, format: v.contentFormat || "Short video", next: M.nextStep(v).label })),
+    ideas: s.bank
+      .filter((c) => !c.archived)
+      .slice(0, 6)
+      .map((c) => ({ id: c.id, title: c.title, angle: (c.angle || "").slice(0, 120) })),
+  };
+}
+async function consultRun(question: string) {
+  const { page, v, key } = consultPage();
+  const vid = v?.id;
+  const history = readLog()
+    .slice(-6)
+    .map((m) => ({
+      role: m.role,
+      text: m.text.slice(0, 300),
+      ...(m.recs ? { recs: m.recs.map((r) => ({ label: r.label.slice(0, 80), status: r.status, ...(r.reason ? { reason: r.reason } : {}) })) } : {}),
+    }));
+  if (question) pushConsult(consultLogFor(key, vid), { role: "user", text: question.slice(0, 500), page });
+  UI.consultInput = "";
+  const local = () => {
+    const out = A.consultLocal(page, s, v);
+    return { text: out.text, recs: out.recs };
+  };
+  const finish = (text: string, recs: Omit<ConsultRec, "id" | "status">[], source: AssistSource) => {
+    const passed = new Set(readLog().flatMap((m) => m.recs || []).filter((r) => r.status === "discarded").map(recKey));
+    pushConsult(consultLogFor(key, vid), {
+      role: "assistant",
+      text,
+      page,
+      source,
+      recs: recs
+        .filter((r) => !passed.has(recKey(r)))
+        .slice(0, 4)
+        .map((r, i) => ({
+          kind: r.kind,
+          value: r.value,
+          label: r.label.slice(0, 160),
+          why: String(r.why || "").slice(0, 240),
+          ...(r.field ? { field: r.field } : {}),
+          id: "r" + i,
+          status: "open" as const,
+        })),
+    });
+    persist();
+  };
+  if (!canAskClaude()) {
+    const out = local();
+    finish(
+      question
+        ? (cloud ? "Turn suggestions on to chat with Claude. " : "Sign in to chat with Claude. ") + "Here's what the built-in rules suggest for this page."
+        : out.text,
+      out.recs,
+      "Built-in",
+    );
+    render();
+    return;
+  }
+  const session = cloud!;
+  UI.busy = "consult";
+  render();
+  try {
+    const input = {
+      page,
+      question,
+      video: v ? { ...videoBrief(v), step: M.nextStep(v).label, ready: M.checks(v) } : null,
+      progress: progressBrief(),
+      history,
+      library: { ...libraryBrief(), formats: Object.fromEntries(Object.entries(HooklineLibrary.formats).map(([k, f]) => [k, f.description])) },
+      voice: WorkspaceSeed.voice,
+      prefs: A.prefsSummary(),
+    };
+    const out = (await session.assist!("consult", input)) as Record<string, unknown>;
+    if (cloud !== session) return;
+    const target = vid ? s.videos.find((x) => x.id === vid) : undefined;
+    const recs = (Array.isArray(out.recs) ? out.recs : []).filter((r) => validRec(r, target)) as Omit<ConsultRec, "id" | "status">[];
+    if (typeof out.reply !== "string" || !out.reply.trim()) throw Error("Empty reply");
+    finish(out.reply.slice(0, 1200), recs, "Claude");
+  } catch (error) {
+    logError("assist:consult", error);
+    if (cloud !== session) return;
+    const e = error as { code?: string; message?: string };
+    const limited = String(e?.code || "").includes("resource-exhausted");
+    const out = local();
+    finish((limited ? (e.message || "Claude's usage limit is reached.") + " " : "Claude is unavailable right now. ") + "Built-in suggestions:", out.recs, "Built-in");
+  } finally {
+    UI.busy = "";
+    render();
+  }
+}
 function actions(act: string, id: string) {
   const v = video()!,
     idx = Number(id),
@@ -781,6 +1041,7 @@ function actions(act: string, id: string) {
       "draftCaptionLocal",
       "draftCover",
       "scheduleAll",
+      "contentFormat",
     ].includes(act) &&
     !v
   ) {
@@ -926,6 +1187,7 @@ function actions(act: string, id: string) {
       break;
     }
     case "resetPrefs":
+      // Clears learned counts and pass reasons; the creator's own notes stay.
       s.prefs = { ...A.emptyPrefs(), likes: s.prefs?.likes || "", dislikes: s.prefs?.dislikes || "" };
       break;
     case "purposeFilter":
@@ -1063,6 +1325,58 @@ function actions(act: string, id: string) {
       }
       v.analogyId = id;
       break;
+    case "contentFormat": {
+      const L = HooklineLibrary;
+      const next = L.formats[id];
+      if (!next) break;
+      const prev = L.formatOf(v);
+      const same = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
+      // Platforms and aspect follow the format unless the creator changed them.
+      if (!v.platforms.length || same(v.platforms, prev.platforms)) v.platforms = [...next.platforms];
+      if (next.aspect && (!v.format || v.format === prev.aspect)) v.format = next.aspect;
+      v.contentFormat = id;
+      taste("format", id);
+      break;
+    }
+    case "consultOpen":
+      UI.consultOpen = !UI.consultOpen;
+      memorySet("hookline.consult", UI.consultOpen ? "open" : "closed");
+      break;
+    case "consultAccept": {
+      const { msg, rec, v: cv } = findRec(id);
+      if (!msg || !rec || rec.status !== "open") break;
+      rec.status = "accepted";
+      if (tasteKinds[rec.kind]) taste(tasteKinds[rec.kind], rec.value);
+      applyRec(rec, cv);
+      break;
+    }
+    case "consultDiscard": {
+      const { msg, rec } = findRec(id);
+      if (!msg || !rec || rec.status !== "open") break;
+      rec.status = "discarded";
+      if (tasteKinds[rec.kind]) taste(tasteKinds[rec.kind], rec.value, false);
+      break;
+    }
+    case "consultReason": {
+      const [mid, rid, ...rest] = id.split("|");
+      const { rec } = findRec(mid + "|" + rid);
+      if (!rec || rec.status !== "discarded") break;
+      const why = rest.join("|").trim().slice(0, 80);
+      rec.reason = why || "skipped";
+      // Kept short and few: this line travels with every Claude request.
+      if (why) {
+        s.prefs ??= A.emptyPrefs();
+        const line = ("Passed on " + rec.label.slice(0, 50) + ": " + why).slice(0, 100);
+        s.prefs.reasons = [...(s.prefs.reasons || []).filter((x) => x !== line), line].slice(-8);
+      }
+      break;
+    }
+    case "consultClear": {
+      const { v: cv, key } = consultPage();
+      if (cv) delete cv.consult;
+      else delete UI.consultLog[key];
+      break;
+    }
     case "approach":
       if (!M.structures[id]) {
         note("Choose an available approach.", "error");
@@ -1150,13 +1464,13 @@ function actions(act: string, id: string) {
         if (
           (act === "acceptAll" || i === idx) &&
           b.say.trim() &&
-          b.screen.trim()
+          (b.screen.trim() || !HooklineLibrary.formatOf(v).needsScreen)
         )
           b.accepted = true;
       });
       break;
     case "addBeat":
-      v.beats.push({ ...M.beats("Educational")[0], label: "New beat" });
+      v.beats.push({ ...M.beats("Educational")[0], label: "New " + HooklineLibrary.unitName(v) });
       break;
     case "removeBeat":
       v.beats.splice(idx, 1);
@@ -1231,7 +1545,9 @@ function actions(act: string, id: string) {
       if (v.markFilmed || M.checks(v).shots) v.markFilmed = !v.markFilmed;
       else
         note(
-          "Complete script, shot, audio and source for every beat.",
+          HooklineLibrary.formatOf(v).needsShots
+            ? "Complete script, shot, audio and source for every beat."
+            : "Finish and review every " + HooklineLibrary.unitName(v) + " first.",
           "error",
         );
       break;
@@ -1284,6 +1600,8 @@ const reversibleActions: Record<string, string> = {
   discard: "discard",
   approach: "structure change",
   confirmApproach: "structure change",
+  consultAccept: "suggestion",
+  contentFormat: "format change",
 };
 const actionMessages: Record<string, string> = {
   capture: "Idea added to the idea bank.",
@@ -1325,6 +1643,8 @@ const actionMessages: Record<string, string> = {
   shotDone: "Shot checklist updated.",
   subs: "Subtitle status updated.",
   restore: "Suggestion restored.",
+  consultAccept: "Applied.",
+  contentFormat: "Format updated.",
 };
 // Claude-backed suggestions. Each falls back to the built-in rules when the
 // user is not signed in, has turned suggestions off, or the call fails.
@@ -1350,6 +1670,7 @@ function videoBrief(v: Video) {
     takeaway: v.takeaway || "",
     goal: v.goal,
     purpose: A.purposeOf(v),
+    format: v.contentFormat || "Short video",
     approach: v.approach,
     hookStyle: v.hookStyle || "",
     filmingStyle: v.filmingStyle || "",
@@ -1535,6 +1856,13 @@ function dispatch(act: string, id = "") {
     void claudeAction(act, id);
     return;
   }
+  if (act === "consultAsk" || act === "consultRefresh") {
+    const q = act === "consultAsk" ? UI.consultInput.trim() : "";
+    if (act === "consultAsk" && !q) return;
+    if (UI.busy) return;
+    void consultRun(q);
+    return;
+  }
   if (act === "undo") {
     const entry = undo.pop();
     if (!entry) {
@@ -1551,7 +1879,9 @@ function dispatch(act: string, id = "") {
   }
   const before = structuredClone(WorkspaceSync.records(s));
   const priorNotice = noticeState;
+  consultFollowUp = "";
   actions(act, id);
+  const followUp = consultFollowUp;
   const after = WorkspaceSync.records(s),
     changed = WorkspaceSync.diff(before, after).length > 0;
   if (changed && reversibleActions[act]) {
@@ -1572,6 +1902,8 @@ function dispatch(act: string, id = "") {
       );
   }
   render();
+  // An accepted "draft it for me" recommendation runs the Claude-backed action.
+  if (followUp) dispatch(followUp, "");
 }
 window.addEventListener("hashchange", () => {
   render();
@@ -1645,6 +1977,9 @@ const hooklineStore = {
     canAskClaude,
     openVideo,
     editingAs,
+    consultPage,
+    readLog,
+    liveConsult,
   },
   model: M,
   assist: A,

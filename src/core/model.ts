@@ -4,7 +4,13 @@ const Hookline = (() => {
     typeof WorkspaceSeed !== "undefined"
       ? WorkspaceSeed
       : (require("./workspace.js") as typeof WorkspaceSeed);
-  const { domains, platforms, structures, topics } = config;
+  const { domains, structures, topics } = config;
+  const L =
+    typeof HooklineLibrary !== "undefined"
+      ? HooklineLibrary
+      : (require("./library.js") as typeof HooklineLibrary);
+  // Every platform any format can post to; a video uses its format's list by default.
+  const platforms = [...new Set(Object.values(L.formats).flatMap((f) => f.platforms))];
   const stages = [
     "Planning",
     "Scripted",
@@ -51,7 +57,8 @@ const Hookline = (() => {
       approach: "",
       hook: "",
       format: "9:16",
-      platforms: [...platforms],
+      contentFormat: "Short video",
+      platforms: [...L.formats["Short video"].platforms],
       beats: [],
       captions: {},
       cover: "",
@@ -69,28 +76,28 @@ const Hookline = (() => {
     };
   }
   function checks(v: Video) {
+    const f = L.formatOf(v);
     const script = !!(
-      v.format &&
       v.platforms.length &&
       v.domain &&
       v.approach &&
       v.hook.trim() &&
       v.beats.length &&
-      v.beats.every((b) => b.say.trim() && b.screen.trim() && b.accepted)
+      v.beats.every((b) => b.say.trim() && (!f.needsScreen || b.screen.trim()) && b.accepted)
     );
     const shots =
       script &&
-      v.beats.every((b) => b.shot.trim() && b.audio && b.source.trim());
+      (!f.needsShots || v.beats.every((b) => b.shot.trim() && b.audio && b.source.trim()));
     return {
       script,
       shots,
-      filmed: !!v.markFilmed,
-      edited: !!(v.cut.trim() && v.markEdited),
+      filmed: !f.production || !!v.markFilmed,
+      edited: !f.production || !!(v.cut.trim() && v.markEdited),
       captions:
         v.platforms.length > 0 &&
         v.platforms.every((p) => v.captions[p]?.trim()),
-      title: !v.platforms.includes("Shorts") || !!v.shortsTitle.trim(),
-      cover: !!(v.cover.trim() && v.frame.trim()),
+      title: !v.platforms.some((p) => p === "Shorts" || p === "YouTube") || !!v.shortsTitle.trim(),
+      cover: !f.needsShots || !!(v.cover.trim() && v.frame.trim()),
     };
   }
   function stage(v: Video) {
@@ -120,33 +127,35 @@ const Hookline = (() => {
       return { step: "Plan", label: "Say who it's for" };
     if (!v.approach) return { step: "Plan", label: "Choose how to tell it" };
     if (!v.hook.trim()) return { step: "Plan", label: "Pick a hook" };
+    const f = L.formatOf(v);
+    const unit = (n: number) => L.unitName(v, n);
     if (!v.beats.length) return { step: "Make", label: "Draft the script" };
-    const unwritten = v.beats.filter((b) => !b.say.trim() || !b.screen.trim());
+    const unwritten = v.beats.filter((b) => !b.say.trim() || (f.needsScreen && !b.screen.trim()));
     if (unwritten.length)
       return {
         step: "Make",
         label:
           unwritten.length === v.beats.length
-            ? "Draft the script"
-            : "Finish " + unwritten.length + " beat" + (unwritten.length > 1 ? "s" : ""),
+            ? f.unit === "slide" ? "Write the slides" : "Draft the script"
+            : "Finish " + unwritten.length + " " + unit(unwritten.length),
       };
     const review = v.beats.filter((b) => !b.accepted).length;
     if (review)
       return {
         step: "Make",
-        label: "Review " + review + " drafted beat" + (review > 1 ? "s" : ""),
+        label: "Review " + review + " drafted " + unit(review),
       };
     if (!c.script) return { step: "Make", label: "Finish the script" };
     if (!c.shots) return { step: "Make", label: "Add shot details" };
     if (!c.filmed)
       return {
         step: "Make",
-        label: "Film " + v.beats.length + " shot" + (v.beats.length > 1 ? "s" : ""),
+        label: f.makeVerb + " " + v.beats.length + " " + (f.needsShots ? "shot" + (v.beats.length > 1 ? "s" : "") : unit(v.beats.length)),
       };
-    if (!c.edited) return { step: "Post", label: "Add the final cut" };
+    if (!c.edited) return { step: "Post", label: f.unit === "slide" ? "Export the slides" : "Add the final cut" };
     if (!c.captions) return { step: "Post", label: "Write the caption" };
     if (!c.cover) return { step: "Post", label: "Add a cover" };
-    if (!c.title) return { step: "Post", label: "Add a Shorts title" };
+    if (!c.title) return { step: "Post", label: "Add a title" };
     if (!v.platforms.every((p) => v.delivery?.[p]?.slot))
       return { step: "Post", label: "Schedule it" };
     if (!v.platforms.every((p) => v.delivery?.[p]?.posted))

@@ -78,6 +78,67 @@ const HooklineLibrary = (() => {
     },
   };
 
+  // Format decides what gets made: beats with shots, slides, sections or paragraphs.
+  const formats: Record<string, LibraryFormat> = {
+    "Short video": {
+      description: "A vertical video under a minute for Reels, TikTok and Shorts.",
+      platforms: ["TikTok", "Reels", "Shorts"],
+      unit: "beat",
+      needsShots: true,
+      needsScreen: true,
+      production: true,
+      targetSeconds: 30,
+      aspect: "9:16",
+      makeVerb: "Film",
+      doneLabel: "Mark filmed",
+      cutLabel: "Final cut file or link",
+    },
+    Carousel: {
+      description: "Swipeable slides with a cover, one idea per slide and a closing slide. No filming.",
+      platforms: ["Instagram", "LinkedIn", "TikTok"],
+      unit: "slide",
+      needsShots: false,
+      needsScreen: true,
+      production: true,
+      slides: [5, 10],
+      wordsPerUnit: 30,
+      aspect: "4:5",
+      makeVerb: "Design",
+      doneLabel: "Mark designed",
+      cutLabel: "Exported slides file or link",
+    },
+    "Long-form video": {
+      description: "A horizontal YouTube video of 6–15 minutes, told in sections.",
+      platforms: ["YouTube"],
+      unit: "section",
+      needsShots: true,
+      needsScreen: true,
+      production: true,
+      targetSeconds: 600,
+      aspect: "16:9",
+      makeVerb: "Film",
+      doneLabel: "Mark filmed",
+      cutLabel: "Final cut file or link",
+    },
+    "Text post": {
+      description: "A written post for LinkedIn, X or Threads: a hook line, a few short paragraphs and a close.",
+      platforms: ["LinkedIn", "X", "Threads"],
+      unit: "paragraph",
+      needsShots: false,
+      needsScreen: false,
+      production: false,
+      chars: 1300,
+      makeVerb: "Write",
+      doneLabel: "",
+      cutLabel: "",
+    },
+  };
+  const formatOf = (v: { contentFormat?: string }) => formats[v.contentFormat || ""] || formats["Short video"];
+  const unitName = (v: { contentFormat?: string }, n = 1) => {
+    const u = formatOf(v).unit;
+    return n === 1 ? u : u + "s";
+  };
+
   const filmingStyles: Record<string, LibraryFilmingStyle> = {
     "Talking head": {
       description: "You on camera, chest up, with inserts to cover cuts.",
@@ -426,6 +487,9 @@ const HooklineLibrary = (() => {
     return shots[value] || shots[legacyShots[value] || ""];
   }
   return {
+    formats,
+    formatOf,
+    unitName,
     purposes,
     hookStyles,
     filmingStyles,
