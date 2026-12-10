@@ -5,6 +5,7 @@ Where work is tracked. Agents read [current.md](current.md) first.
 | File | Contents |
 | --- | --- |
 | [current.md](current.md) | Active plan: tasks, owner, status. Claim a task here before starting it. |
+| [streaming-and-research.md](streaming-and-research.md) | Plan for streaming AI with Stop and the Research area (proposed) |
 | [roadmap.md](roadmap.md) | Ordered milestones |
 | [backlog.md](backlog.md) | Ideas and later work, not yet scheduled |
 | [decisions/](decisions/) | One short record per lasting decision (`NNNN-slug.md`: context, decision, consequences) |

@@ -22,6 +22,8 @@ Status values: `todo`, `claimed (<agent>)`, `review`, `done`.
 | 7 | Make: Claude script feedback (`askReview` for script) | open | todo |
 | 8 | Seed config editable in Account (channel, audience, goals) instead of code | open | todo |
 | 9 | Browser test suite (Playwright) for the main flow | open | todo |
+| 10 | Streaming Claude answers with Stop (plan: [streaming-and-research.md](streaming-and-research.md), phases S1–S3) | Claude | todo, waiting on Jed's decisions |
+| 11 | Research: analyze creators' videos and grow the library (same plan, phases R1–R5) | Claude | todo, waiting on Jed's decisions |
 
 ## Done
 
