@@ -29,7 +29,7 @@ function Busy({ act, children }: { act: string; children: React.ReactNode }) {
   return store().read().UI.busy === act ? (
     <>
       <Loader2 className="animate-spin" />
-      Thinking…
+      Claude is writing…
     </>
   ) : (
     <>{children}</>

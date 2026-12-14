@@ -19,6 +19,7 @@ import { VideoWorkspace } from "./video";
 import { IdeaEditor } from "./components/idea-editor";
 import { Consultant } from "./components/consultant";
 import { RuleAsk } from "./components/rule-ask";
+import { AiStatus, AiFailed } from "./components/ai-status";
 import { Action, LinkButton, store } from "./components/shared";
 import {
   Home as HomeIcon,
@@ -228,8 +229,11 @@ export function App() {
               onClick={() => api.dispatch("toggleAssist")}
             >
               <Sparkles />
-              Suggestions: {state.UI.sample ? "on" : "off"}
+              AI suggestions: {state.UI.sample ? "on" : "off"}
             </Button>
+            <div className="px-3 pb-1 text-muted-foreground">
+              <AiStatus state={state} compact />
+            </div>
             <Button
               asChild
               variant={route === "Team" ? "secondary" : "ghost"}
@@ -288,6 +292,7 @@ export function App() {
             </div>
           ) : (
             <>
+            {state.UI.aiFailed && <AiFailed failed={state.UI.aiFailed} />}
             {state.UI.ruleAsk && <RuleAsk key={state.UI.ruleAsk.text} ask={state.UI.ruleAsk} />}
             <ErrorBoundary
               area={"page " + route}

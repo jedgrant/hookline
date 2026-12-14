@@ -24,6 +24,7 @@ Shared rules for every AI coding agent (Claude, Codex, others). Humans can follo
 
 ## Product rules
 
+- **Never present built-in output as AI.** Say when Claude isn't available and why; never fall back silently after a failed call. See docs/ai.md.
 - **Everything works without AI.** Every AI feature needs a built-in fallback in `src/core/assist.ts` or a manual path. See `docs/without-ai.md`.
 - **AI model:** `claude-opus-5-5` at medium effort, via the `assist` function only. Never Fable, and never switch to a newer or costlier model without Jed's written approval. The function enforces this with `ALLOWED_MODELS`; don't widen it. No server-side model fallbacks. No API keys in the client. See `docs/ai.md`.
 - **Token budget:** every AI feature must stay inside the safeguards in `docs/ai.md`: a per-kind `max_tokens`, effort no higher than medium, per-user rate limits, a monthly request and token cap, prompt caching for static text (system prompt, library), and the client's 10-minute repeat cache. Send only what the task needs: summaries and ids, never whole workspaces, full histories or raw records. A new AI kind needs its own schema, `MAX_TOKENS` entry and built-in fallback.

@@ -10,7 +10,11 @@ summary: How suggestions work: built-in rules first, Claude Opus 5.5 (medium eff
 1. **Built-in** (`src/core/assist.ts`): deterministic rules, no network, always available. Directions from a sentence, hook options, plan check, script check, beat drafts, captions, cover text, next open slot, idea readiness and angles, Home pick.
 2. **Claude** (`functions/src/index.ts`): used only when the user is signed in to the shared workspace, the function is deployed, and **Suggestions** is on. `canAskClaude()` in the controller decides.
 
-Every Claude action maps to a built-in action (`claudeActions` in `src/core/controller.ts`). If the call fails, times out, refuses or returns invalid JSON, the controller runs the built-in action and shows a short notice. Never add a Claude feature without a built-in fallback or a manual path.
+Every Claude action maps to a built-in action (`claudeActions` in `src/core/controller.ts`). **Never pretend a built-in result is AI** (Jed, Dec 14):
+- The app always shows whether Claude is in use (`AiStatus` in the sidebar and on New video): connected, or "Claude isn't available: <reason>" with a fix (Sign in, Turn on, Check again). `aiBlocked()` gives the reason; `checkAI()` runs a free `ping` kind (no tokens, no usage) on sign-in and when suggestions are turned on.
+- When Claude isn't available, buttons say so ("Use built-in templates (no AI)") and results are badged "Built-in templates, not AI".
+- When a Claude call fails, nothing changes: `UI.aiFailed` shows the reason (`aiReason()` maps function errors; the function names key, credit, model, busy and timeout problems) with Try Claude again / Use built-in templates / Dismiss. No automatic fallback.
+Never add a Claude feature without a built-in fallback or a manual path.
 
 | Kind | Built-in fallback | Used for |
 | --- | --- | --- |

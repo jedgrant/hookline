@@ -244,7 +244,7 @@ export function Consultant({ state }: PageProps) {
             {live && <Message m={live} />}
             {busy && (
               <p className="text-muted-foreground flex items-center gap-2">
-                <Loader2 className="size-4 animate-spin" /> Thinking…
+                <Loader2 className="size-4 animate-spin" /> Claude is thinking…
               </p>
             )}
             <div ref={end} />

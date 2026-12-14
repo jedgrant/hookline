@@ -346,6 +346,10 @@ declare global {
     consultInput: string;
     consultOpen: boolean;
     ruleAsk?: { text: string; from: string };
+    // Last known state of the Claude connection, from a free "ping" or the last call.
+    aiCheck: { state: "unknown" | "checking" | "ready" | "error"; reason?: string; at?: string };
+    // A Claude request that failed; nothing was changed. Offers retry or the built-in rules.
+    aiFailed?: { act: string; id: string; reason: string };
   }
   type AppState = ReturnType<typeof hooklineStore.read>;
   interface PageProps {

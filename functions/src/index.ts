@@ -123,6 +123,18 @@ export const assist = onCall<unknown>(
         "Workspace membership required.",
       );
     const data = req.data;
+    // Connection check: confirms sign-in, membership and that a key is configured.
+    // Costs nothing: no Anthropic call, no usage counted.
+    if (record(data) && data.kind === "ping") {
+      let keySet = false;
+      try {
+        keySet = !!apiKey.value();
+      } catch {
+        keySet = false;
+      }
+      if (!keySet) throw new HttpsError("failed-precondition", "The Anthropic API key isn't set on the server.");
+      return { ok: true, model: ALLOWED_MODELS.includes(model.value()) ? model.value() : ALLOWED_MODELS[0] };
+    }
     if (
       !record(data) ||
       typeof data.kind !== "string" ||
@@ -194,7 +206,20 @@ export const assist = onCall<unknown>(
       );
     } catch (error) {
       console.error("assist request failed", kind, error);
-      throw new HttpsError("unavailable", "Suggestions are unavailable.");
+      // Say what went wrong in plain words. Never include the key or the request.
+      const status = Number((error as { status?: number })?.status || 0);
+      const text = String((error as { message?: string })?.message || "");
+      if (status === 401 || status === 403)
+        throw new HttpsError("failed-precondition", "The Anthropic API key was rejected. Check the ANTHROPIC_API_KEY secret.");
+      if (/credit balance/i.test(text))
+        throw new HttpsError("failed-precondition", "The Anthropic account is out of credit.");
+      if (status === 404)
+        throw new HttpsError("failed-precondition", "The Claude model isn't available to this API key.");
+      if (status === 429 || status === 529)
+        throw new HttpsError("unavailable", "Claude is busy right now. Try again in a minute.");
+      if (/timeout|timed out/i.test(text))
+        throw new HttpsError("deadline-exceeded", "Claude took too long to answer.");
+      throw new HttpsError("unavailable", "Claude couldn't be reached" + (status ? " (error " + status + ")" : "") + ".");
     }
     const used = response.usage;
     const tokens =

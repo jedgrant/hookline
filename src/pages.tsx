@@ -17,6 +17,7 @@ import { Input } from "./components/ui/input";
 import { Label } from "./components/ui/label";
 import { Textarea } from "./components/ui/textarea";
 import { Alert, AlertDescription } from "./components/ui/alert";
+import { AiStatus } from "./components/ai-status";
 import {
   Table,
   TableBody,
@@ -67,7 +68,7 @@ function Busy({ act, children }: { act: string; children: React.ReactNode }) {
   return store().read().UI.busy === act ? (
     <>
       <Loader2 className="animate-spin" />
-      Thinking…
+      Claude is writing… (10–30 seconds)
     </>
   ) : (
     <>{children}</>
@@ -276,7 +277,7 @@ function MoreLikeThis({ index }: { index: number }) {
       className="flex flex-wrap gap-2 items-center border-t pt-3"
       onSubmit={(e) => {
         e.preventDefault();
-        store().dispatch("iterate", index + "|" + steer.trim());
+        store().dispatch(store().helpers.aiBlocked() ? "iterateLocal" : "iterate", index + "|" + steer.trim());
         setSteer("");
       }}
     >
@@ -293,7 +294,7 @@ function MoreLikeThis({ index }: { index: number }) {
       />
       <Button type="submit" size="sm" variant="outline" disabled={!!busy}>
         <Sparkles />
-        {busy === "iterate" ? "Thinking…" : steer.trim() ? "Make this version" : "Another version"}
+        {busy === "iterate" ? "Claude is writing…" : (steer.trim() ? "Make this version" : "Another version") + (store().helpers.aiBlocked() ? " (no AI)" : "")}
       </Button>
     </form>
   );
@@ -348,12 +349,17 @@ export function NewVideo({ state }: PageProps) {
               ))}
             </div>
           </div>
+          <AiStatus state={state} />
           <div className="grid gap-3 sm:grid-cols-[200px_1fr] items-end">
             <Choice label="Goal" path="s.goal" value={s.goal} options={goals} />
             <div className="row sm:justify-end">
-              {UI.sample && (
+              {store().helpers.aiBlocked() ? (
+                <Action act="directionsLocal" variant="outline" disabled={!!UI.busy}>
+                  Use built-in templates (no AI)
+                </Action>
+              ) : (
                 <Action act="directions" variant="default" icon={Sparkles} disabled={!!UI.busy}>
-                  <Busy act="directions">{UI.directions.length ? "Give me 3 new concepts" : "Give me 3 concepts"}</Busy>
+                  <Busy act="directions">{UI.directions.length ? "Give me 3 new concepts with Claude" : "Give me 3 concepts with Claude"}</Busy>
                 </Action>
               )}
               <LinkButton to="Ideas">Pick from my ideas</LinkButton>
@@ -370,7 +376,15 @@ export function NewVideo({ state }: PageProps) {
                 {UI.directions.length === 3 ? "3 concepts to choose from" : UI.directions.length + " concepts and versions"}
               </h2>
               <p className="text-xs text-muted-foreground">
-                {UI.directionSource === "Claude" ? "Written by Claude" : "Built-in suggestions"} · pick a hook, ask for new versions of any concept, then start
+                <span
+                  className={
+                    "mr-1 rounded-full px-2 py-0.5 font-semibold " +
+                    (UI.directionSource === "Claude" ? "bg-primary/10 text-primary" : "bg-amber-100 text-amber-900")
+                  }
+                >
+                  {UI.directionSource === "Claude" ? "Written by Claude" : "Built-in templates, not AI"}
+                </span>
+                pick a hook, ask for new versions of any concept, then start
               </p>
             </div>
             {UI.directions.map((d, i) => {

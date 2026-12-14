@@ -187,6 +187,7 @@ async function joinWorkspace(
     const session = await connectCloud(method, email, password);
     localCopy = s;
     cloud = session;
+    void checkAI();
     serverRecords = session.initial;
     failed = false;
     try {
@@ -362,6 +363,7 @@ const UI: UIState = {
   learn: "",
   consultLog: {},
   consultInput: "",
+  aiCheck: { state: "unknown" },
   // Open by default on wide screens, where it sits beside the page instead of over it.
   consultOpen:
     memoryGet("hookline.consult") === "open" ||
@@ -1029,7 +1031,7 @@ async function consultRun(question: string) {
     const out = local();
     finish(
       question
-        ? (cloud ? "Turn suggestions on to chat with Claude. " : "Sign in to chat with Claude. ") + "Here's what the built-in rules suggest for this page."
+        ? "Claude isn't available: " + aiBlocked() + ". Here's what the built-in rules suggest for this page (not AI)."
         : out.text,
       out.recs,
       "Built-in",
@@ -1061,10 +1063,10 @@ async function consultRun(question: string) {
   } catch (error) {
     logError("assist:consult", error);
     if (cloud !== session) return;
-    const e = error as { code?: string; message?: string };
-    const limited = String(e?.code || "").includes("resource-exhausted");
+    const reason = aiReason(error);
+    UI.aiCheck = { state: "error", reason, at: new Date().toISOString() };
     const out = local();
-    finish((limited ? (e.message || "Claude's usage limit is reached.") + " " : "Claude is unavailable right now. ") + "Built-in suggestions:", out.recs, "Built-in");
+    finish("Claude couldn't answer: " + reason + ". These are built-in suggestions, not AI:", out.recs, "Built-in");
   } finally {
     UI.busy = "";
     render();
@@ -1228,6 +1230,7 @@ function actions(act: string, id: string) {
     case "toggleAssist":
       UI.sample = !UI.sample;
       memorySet(assistKey, UI.sample ? "on" : "off");
+      if (UI.sample && cloud) void checkAI();
       break;
     case "setView":
       if (["Board", "Calendar", "List"].includes(id))
@@ -1413,6 +1416,16 @@ function actions(act: string, id: string) {
       if (!text) break;
       s.prefs ??= A.emptyPrefs();
       s.prefs.rules = [...(s.prefs.rules || []).filter((r) => r.toLowerCase() !== text.toLowerCase()), text].slice(-12);
+      break;
+    }
+    case "aiDismiss":
+      UI.aiFailed = undefined;
+      break;
+    case "aiLocal": {
+      // The person chose the built-in rules after Claude failed.
+      const f = UI.aiFailed;
+      UI.aiFailed = undefined;
+      if (f && claudeActions[f.act]) actions(claudeActions[f.act], f.id);
       break;
     }
     case "ruleDismiss":
@@ -1839,6 +1852,42 @@ function proposeRule(text: string, from: string) {
   if (have.includes(rule.toLowerCase())) return;
   UI.ruleAsk = { text: rule, from };
 }
+// Why Claude can't be used right now, in plain words, or "" when it can.
+function aiBlocked() {
+  if (!cloud?.assist) return "you're not signed in to the shared workspace";
+  if (!UI.sample) return "suggestions are turned off";
+  if (UI.aiCheck.state === "error") return UI.aiCheck.reason || "Claude couldn't be reached";
+  return "";
+}
+function aiReason(error: unknown) {
+  const e = error as { code?: string; message?: string };
+  const code = String(e?.code || "").replace("functions/", "");
+  const msg = String(e?.message || "");
+  if (code === "unauthenticated") return "you're signed out. Sign in again";
+  if (code === "permission-denied") return "your account isn't a member of this workspace";
+  if (code === "not-found" || code === "internal") return "the AI function isn't reachable (it may not be deployed)";
+  if (code === "deadline-exceeded") return "Claude took too long to answer";
+  if (["resource-exhausted", "failed-precondition", "unavailable", "data-loss"].includes(code) && msg) return msg.replace(/\.$/, "");
+  if (/network|fetch|offline/i.test(msg) || (typeof navigator !== "undefined" && navigator.onLine === false)) return "there's no internet connection";
+  return "Claude couldn't be reached";
+}
+// A free check (no tokens) that sign-in, membership, the function and the key are all in place.
+async function checkAI() {
+  const session = cloud;
+  if (!session?.assist) return;
+  UI.aiCheck = { state: "checking" };
+  render();
+  try {
+    await session.assist("ping", {});
+    if (cloud !== session) return;
+    UI.aiCheck = { state: "ready", at: new Date().toISOString() };
+  } catch (error) {
+    logError("assist:ping", error);
+    if (cloud !== session) return;
+    UI.aiCheck = { state: "error", reason: aiReason(error), at: new Date().toISOString() };
+  }
+  render();
+}
 function canAskClaude() {
   return !!(cloud?.assist && UI.sample);
 }
@@ -1891,13 +1940,17 @@ async function claudeAction(act: string, id: string) {
   const v = video();
   const local = claudeActions[act];
   if (!canAskClaude()) {
-    if (act === "askReview") {
-      note("Sign in and turn on suggestions to get Claude's feedback.");
+    const why = aiBlocked();
+    if (!local) {
+      note("Claude isn't available: " + why + ".", "error");
       return;
     }
+    // Still useful without AI, but never presented as Claude's work.
     dispatch(local, id);
+    note("Built-in template, not AI: Claude isn't available because " + why + ".");
     return;
   }
+  UI.aiFailed = undefined;
   const session = cloud!;
   const base = act === "iterate" ? UI.directions[Number(id.split("|")[0])] : undefined;
   const steer = act === "iterate" ? id.split("|").slice(1).join("|").trim() : "";
@@ -2017,17 +2070,16 @@ async function claudeAction(act: string, id: string) {
       };
     } else throw Error("Unexpected response");
     persist();
+    UI.aiCheck = { state: "ready", at: new Date().toISOString() };
     note("Claude's suggestions are ready.", "success");
   } catch (error) {
     logError("assist:" + act, error);
     if (cloud !== session) return;
-    const e = error as { code?: string; message?: string };
-    const limited = String(e?.code || "").includes("resource-exhausted");
-    const why = limited ? (e.message || "Claude's usage limit is reached") + " " : "Claude is unavailable right now. ";
-    if (local) {
-      dispatch(local, id);
-      note(why + (limited ? "Using built-in suggestions." : "These are built-in suggestions."));
-    } else note(why + (limited ? "" : "Try again in a moment."), "error");
+    // No silent fallback: say what failed, change nothing, and offer retry or the built-in rules.
+    const reason = aiReason(error);
+    UI.aiCheck = { state: "error", reason, at: new Date().toISOString() };
+    UI.aiFailed = { act, id, reason };
+    note("Claude couldn't help: " + reason + ". Nothing was changed.", "error");
   } finally {
     UI.busy = "";
     render();
@@ -2037,6 +2089,20 @@ function dispatch(act: string, id = "") {
   if (connecting) return;
   if (act in claudeActions) {
     void claudeAction(act, id);
+    return;
+  }
+  if (act === "checkAI") {
+    void checkAI();
+    return;
+  }
+  if (act === "aiRetry") {
+    const f = UI.aiFailed;
+    UI.aiFailed = undefined;
+    if (f) {
+      // Re-check first so a fixed connection is picked up.
+      UI.aiCheck = { state: "unknown" };
+      void claudeAction(f.act, f.id);
+    }
     return;
   }
   if (act === "consultAsk" || act === "consultRefresh") {
@@ -2158,6 +2224,7 @@ const hooklineStore = {
     nextTab,
     priority,
     canAskClaude,
+    aiBlocked,
     openVideo,
     editingAs,
     consultPage,

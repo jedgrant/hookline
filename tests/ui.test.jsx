@@ -207,7 +207,11 @@ test("Without Claude, suggestions use the built-in rules and can be turned off",
   assert.equal(dirs.filter((d) => d.recommended).length, 1);
   assert.equal(a.run("UI.directionSource"), "Built-in");
   let html = a.render();
-  assert.match(html, /Built-in suggestions/);
+  // Never presented as AI: the page says Claude isn't available and why.
+  assert.match(html, /Built-in templates, not AI/);
+  assert.match(html, /Claude isn(’|'|&#x27;)t available: you(’|'|&#x27;)re not signed in/);
+  assert.match(html, /Use built-in templates \(no AI\)/);
+  assert.match(a.run("noticeState.text"), /^Built-in template, not AI/);
   window.HooklineStore.dispatch("useDirection", "0");
   assert.equal(a.run("s.videos[0].approach"), dirs[0].approach);
   assert.equal(a.run("s.videos[0].hook"), dirs[0].hook);
@@ -385,7 +389,7 @@ test("Consultant suggests for the page, applies a pick, and remembers why one wa
   window.HooklineStore.setField("ui.consultInput", "What next?");
   window.HooklineStore.dispatch("consultAsk");
   assert.equal(a.run("t.consult.at(-2).role"), "user");
-  assert.match(a.run("t.consult.at(-1).text"), /Sign in to chat with Claude/);
+  assert.match(a.run("t.consult.at(-1).text"), /Claude isn't available: you're not signed in.*not AI/);
 });
 test("Consultant only applies whitelisted changes", () => {
   const a = setup();
@@ -490,4 +494,19 @@ test("Concepts can be saved for later and started from Ideas with their hooks an
   assert.equal(v.approach, saved.concept.approach);
   assert.equal(v.contentFormat, saved.concept.format);
   assert.equal(v.options.length, 3);
+});
+test("A failed Claude call changes nothing and offers retry or the built-in templates", async () => {
+  const a = setup();
+  a.ctx.location.hash = "#New";
+  a.run("cloud={assist:async(kind)=>{const e=new Error('The Anthropic account is out of credit.');e.code='functions/failed-precondition';throw e}}");
+  window.HooklineStore.setField("ui.about", "Outlining a novel is like a training plan");
+  window.HooklineStore.dispatch("directions");
+  await new Promise((r) => setImmediate(r));
+  await new Promise((r) => setImmediate(r));
+  assert.equal(a.run("UI.directions.length"), 0);
+  assert.equal(a.run("UI.aiFailed.reason"), "The Anthropic account is out of credit");
+  assert.match(a.render(), /Claude couldn(’|'|&#x27;)t help: The Anthropic account is out of credit/);
+  window.HooklineStore.dispatch("aiLocal");
+  assert.equal(a.run("UI.directions.length"), 3);
+  assert.equal(a.run("UI.directionSource"), "Built-in");
 });

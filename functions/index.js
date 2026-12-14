@@ -145,6 +145,16 @@ const assist = (0, import_https.onCall)(
         "Workspace membership required."
       );
     const data = req.data;
+    if (record(data) && data.kind === "ping") {
+      let keySet = false;
+      try {
+        keySet = !!apiKey.value();
+      } catch {
+        keySet = false;
+      }
+      if (!keySet) throw new import_https.HttpsError("failed-precondition", "The Anthropic API key isn't set on the server.");
+      return { ok: true, model: ALLOWED_MODELS.includes(model.value()) ? model.value() : ALLOWED_MODELS[0] };
+    }
     if (!record(data) || typeof data.kind !== "string" || !schemas[data.kind] || JSON.stringify(data.input ?? null).length > 24e3)
       throw new import_https.HttpsError("invalid-argument", "Invalid suggestion request.");
     const kind = data.kind;
@@ -205,7 +215,19 @@ const assist = (0, import_https.onCall)(
       );
     } catch (error) {
       console.error("assist request failed", kind, error);
-      throw new import_https.HttpsError("unavailable", "Suggestions are unavailable.");
+      const status2 = Number(error?.status || 0);
+      const text2 = String(error?.message || "");
+      if (status2 === 401 || status2 === 403)
+        throw new import_https.HttpsError("failed-precondition", "The Anthropic API key was rejected. Check the ANTHROPIC_API_KEY secret.");
+      if (/credit balance/i.test(text2))
+        throw new import_https.HttpsError("failed-precondition", "The Anthropic account is out of credit.");
+      if (status2 === 404)
+        throw new import_https.HttpsError("failed-precondition", "The Claude model isn't available to this API key.");
+      if (status2 === 429 || status2 === 529)
+        throw new import_https.HttpsError("unavailable", "Claude is busy right now. Try again in a minute.");
+      if (/timeout|timed out/i.test(text2))
+        throw new import_https.HttpsError("deadline-exceeded", "Claude took too long to answer.");
+      throw new import_https.HttpsError("unavailable", "Claude couldn't be reached" + (status2 ? " (error " + status2 + ")" : "") + ".");
     }
     const used = response.usage;
     const tokens = (used.input_tokens || 0) + (used.output_tokens || 0) + (used.cache_creation_input_tokens || 0) + Math.round((used.cache_read_input_tokens || 0) * 0.1);
