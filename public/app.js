@@ -229,7 +229,7 @@ async function leaveShared(signOut = true) {
   memorySet(modeKey, "local");
   location.hash = "Account";
   render();
-  if (signOut) note("Signed out. You are now in local preview.", "success");
+  if (signOut) note("Signed out.", "success");
 }
 async function emailAction(invitation) {
   if (emailBusy) return;

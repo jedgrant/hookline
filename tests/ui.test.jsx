@@ -510,3 +510,13 @@ test("A failed Claude call changes nothing and offers retry or the built-in temp
   assert.equal(a.run("UI.directions.length"), 3);
   assert.equal(a.run("UI.directionSource"), "Built-in");
 });
+test("Signed out on the hosted app, only the sign-in screen shows", () => {
+  const a = setup();
+  a.ctx.location.protocol = "https:";
+  a.ctx.location.hash = "#Home";
+  const html = a.render();
+  assert.match(html, /You(’|'|&#x27;)re signed out/);
+  assert.match(html, /Continue with Google/);
+  assert.doesNotMatch(html, /Main navigation|New video|Consultant|Keep going|Local preview/);
+  a.ctx.location.protocol = "file:";
+});

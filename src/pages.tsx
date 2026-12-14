@@ -1018,8 +1018,55 @@ function Email({ state }: PageProps) {
     </div>
   );
 }
-export function Account({ state }: PageProps) {
+// The sign-in form, used by Account and by the sign-in screen that stands in
+// front of the whole app when nobody is signed in.
+export function SignIn({ state }: PageProps) {
   const hasLink = location.search.includes("mode=signIn");
+  return (
+    <Section
+      title={hasLink ? "Finish signing in" : "Connect to your workspace"}
+      description="Use an invited email address to access the shared workspace."
+    >
+      <Email state={state} />
+      {hasLink ? (
+        <Action act="finishLink" variant="default">
+          Finish email sign-in
+        </Action>
+      ) : (
+        <>
+          <div className="row">
+            <Action act="google" disabled={state.emailBusy} icon={LogIn}>
+              Continue with Google
+            </Action>
+            <Action act="emailLink" disabled={state.emailBusy}>
+              {state.emailBusy
+                ? "Sending link…"
+                : "Email me a sign-in link"}
+            </Action>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="workspace-password">Password</Label>
+            <Input
+              id="workspace-password"
+              type="password"
+              autoComplete="current-password"
+            />
+          </div>
+          <Action
+            act="password"
+            variant="default"
+            disabled={state.emailBusy}
+            icon={LogIn}
+          >
+            Sign in with password
+          </Action>
+        </>
+      )}
+      <Feedback state={state} />
+    </Section>
+  );
+}
+export function Account({ state }: PageProps) {
   return (
     <>
       <Header
@@ -1053,47 +1100,7 @@ export function Account({ state }: PageProps) {
             </Section>
           </>
         ) : (
-          <Section
-            title={hasLink ? "Finish signing in" : "Connect to your workspace"}
-            description="Use an invited email address to access the shared workspace."
-          >
-            <Email state={state} />
-            {hasLink ? (
-              <Action act="finishLink" variant="default">
-                Finish email sign-in
-              </Action>
-            ) : (
-              <>
-                <div className="row">
-                  <Action act="google" disabled={state.emailBusy} icon={LogIn}>
-                    Continue with Google
-                  </Action>
-                  <Action act="emailLink" disabled={state.emailBusy}>
-                    {state.emailBusy
-                      ? "Sending link…"
-                      : "Email me a sign-in link"}
-                  </Action>
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="workspace-password">Password</Label>
-                  <Input
-                    id="workspace-password"
-                    type="password"
-                    autoComplete="current-password"
-                  />
-                </div>
-                <Action
-                  act="password"
-                  variant="default"
-                  disabled={state.emailBusy}
-                  icon={LogIn}
-                >
-                  Sign in with password
-                </Action>
-              </>
-            )}
-            <Feedback state={state} />
-          </Section>
+          <SignIn state={state} />
         )}
         <Taste state={state} />
       </div>

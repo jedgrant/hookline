@@ -14,7 +14,7 @@ import {
   AlertDialogCancel,
   AlertDialogAction,
 } from "./components/ui/alert-dialog";
-import { Home, NewVideo, Bank, Videos, Search, Account, Team } from "./pages";
+import { Home, NewVideo, Bank, Videos, Search, Account, Team, SignIn } from "./pages";
 import { VideoWorkspace } from "./video";
 import { IdeaEditor } from "./components/idea-editor";
 import { Consultant } from "./components/consultant";
@@ -117,6 +117,38 @@ export function App() {
       },
     });
   }, [state.noticeState]);
+  // Signed out on the hosted app: only the sign-in screen, nothing that looks like a workspace.
+  // (Opening the built files directly, as the tests do, keeps the local preview.)
+  if (!state.cloud && typeof location !== "undefined" && location.protocol !== "file:")
+    return (
+      <TooltipProvider delayDuration={300}>
+        <main id="content" className="min-h-screen flex items-center justify-center p-6 bg-muted/30">
+          <div className="w-full max-w-md space-y-5">
+            <div className="flex items-center gap-2 font-semibold text-lg tracking-tight">
+              <span className="size-8 bg-primary text-white rounded-lg flex items-center justify-center">
+                <Clapperboard className="size-4" />
+              </span>
+              Hookline
+            </div>
+            {state.connecting ? (
+              <div className="flex items-center gap-3 py-10">
+                <Loader2 className="size-5 animate-spin text-primary" />
+                <p>Signing you in…</p>
+              </div>
+            ) : (
+              <>
+                <div className="space-y-1">
+                  <h1 className="text-2xl font-semibold">You're signed out</h1>
+                  <p className="text-muted-foreground">Sign in to open your workspace. Nothing is shown or saved until you do.</p>
+                </div>
+                <SignIn state={state} />
+              </>
+            )}
+          </div>
+        </main>
+        <Toaster position="bottom-center" closeButton visibleToasts={2} toastOptions={{ className: "text-sm" }} />
+      </TooltipProvider>
+    );
   return (
     <TooltipProvider delayDuration={300}>
       <a

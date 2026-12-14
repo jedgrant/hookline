@@ -5,6 +5,10 @@ summary: Screens, navigation and the Plan → Make → Post workspace, with the 
 
 # UX flow
 
+## Signed out
+
+On the hosted app, nobody sees the workspace until they sign in: `App` shows only the sign-in screen ("You're signed out") when there's no cloud session (Jed, Dec 14). The local demo preview only runs when the built files are opened directly (`file:`), which is what the tests use.
+
 ## Navigation
 
 Sidebar: **New video** button, **Search** (⌘K / Ctrl+K), then **Home**, **Ideas**, **Videos**. Account and Team sit at the bottom with the **Suggestions: on/off** toggle. Old hashes still work: `#Ideate`→New, `#Ideabank`→Ideas, `#Pipeline`/`#Calendar`→Videos, and video tabs Script/Shots→Make, Package→Post (`src/core/controller.ts`).
